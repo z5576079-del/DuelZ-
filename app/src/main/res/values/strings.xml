@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nama yang tampil di bawah ikon app. Bebas diganti. -->
+    <string name="app_name">DuelZ</string>
+</resources>
