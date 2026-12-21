@@ -7,6 +7,11 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.opengl.GLSurfaceView
@@ -43,6 +48,21 @@ class MainActivity : Activity(), GameUi {
     private var installRequested = false
     private var askedPermission = false
 
+    @Volatile
+    var sensorMode = false
+
+    @Volatile
+    private var rotVec: FloatArray? = null
+    private var sensorManager: SensorManager? = null
+    private lateinit var camView: CameraPreview
+    private val sensorListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            rotVec = e.values.clone()
+        }
+
+        override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+    }
+
     private lateinit var glView: GLSurfaceView
     private lateinit var game: Game
 
@@ -78,6 +98,8 @@ class MainActivity : Activity(), GameUi {
         glView.setEGLContextClientVersion(2)
         glView.preserveEGLContextOnPause = true
         glView.setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        glView.setZOrderMediaOverlay(true)
+        glView.holder.setFormat(PixelFormat.TRANSLUCENT)
         val r = ArRenderer(this, game)
         glView.setRenderer(r)
         glView.renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
@@ -120,6 +142,9 @@ class MainActivity : Activity(), GameUi {
 
     private fun buildUi() {
         val root = FrameLayout(this)
+        camView = CameraPreview(this) { pw, ph -> layoutCamera(pw, ph) }
+        camView.visibility = View.GONE
+        root.addView(camView, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(glView, FrameLayout.LayoutParams(MATCH, MATCH))
 
         // kilat merah saat terkena
@@ -332,9 +357,51 @@ class MainActivity : Activity(), GameUi {
         runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
     }
 
+    private fun enableSensorMode(reason: String) {
+        sensorMode = true
+        game.sensorMode = true
+        camView.visibility = View.VISIBLE
+        toast("$reason Memakai Mode Sensor (kamera + gyroscope).")
+    }
+
+    fun readRotationMatrix(out: FloatArray): Boolean {
+        val v = rotVec ?: return false
+        SensorManager.getRotationMatrixFromVector(out, v)
+        return true
+    }
+
+    private fun layoutCamera(pw: Int, ph: Int) {
+        val dm = resources.displayMetrics
+        val sw = dm.widthPixels.toFloat()
+        val sh = dm.heightPixels.toFloat()
+        // pratinjau diputar 90 derajat: lebar tampil = ph, tinggi tampil = pw
+        val scale = maxOf(sw / ph, sh / pw)
+        camView.layoutParams = FrameLayout.LayoutParams(
+            (ph * scale).toInt(), (pw * scale).toInt(), Gravity.CENTER
+        )
+    }
+
+    private fun startSensorMode() {
+        val sm = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        sensorManager = sm
+        val s = sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        if (s == null) {
+            toast("HP ini tidak punya sensor gerak, game tidak bisa dimainkan.")
+        } else {
+            sm.registerListener(sensorListener, s, SensorManager.SENSOR_DELAY_GAME)
+        }
+        camView.ensureStarted()
+    }
+
     private fun ensureSession(): Boolean {
         if (sessionObj != null) return true
         try {
+            val avail = ArCoreApk.getInstance().checkAvailability(this)
+            if (avail == ArCoreApk.Availability.UNSUPPORTED_DEVICE_NOT_CAPABLE) {
+                enableSensorMode("HP ini tidak mendukung ARCore.")
+                return false
+            }
             val st = ArCoreApk.getInstance().requestInstall(this, !installRequested)
             if (st == ArCoreApk.InstallStatus.INSTALL_REQUESTED) {
                 installRequested = true
@@ -349,9 +416,9 @@ class MainActivity : Activity(), GameUi {
             sessionObj = s
             return true
         } catch (e: UnavailableException) {
-            toast("ARCore tidak tersedia di HP ini: ${e.message ?: e.javaClass.simpleName}")
+            enableSensorMode("ARCore tidak tersedia.")
         } catch (e: Exception) {
-            toast("Gagal memulai AR: ${e.message ?: e.javaClass.simpleName}")
+            enableSensorMode("Gagal memulai AR.")
         }
         return false
     }
@@ -365,7 +432,12 @@ class MainActivity : Activity(), GameUi {
             }
             return
         }
-        if (!ensureSession()) return
+        if (!sensorMode && !ensureSession() && !sensorMode) return
+        if (sensorMode) {
+            startSensorMode()
+            glView.onResume()
+            return
+        }
         try {
             sessionObj?.resume()
         } catch (e: CameraNotAvailableException) {
@@ -381,6 +453,8 @@ class MainActivity : Activity(), GameUi {
         super.onPause()
         game.firing = false
         session = null
+        sensorManager?.unregisterListener(sensorListener)
+        camView.stop()
         glView.onPause()
         sessionObj?.pause()
     }

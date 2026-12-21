@@ -42,6 +42,7 @@ class Beam(val a: FloatArray, val b: FloatArray, val mine: Boolean) {
 class Game(private val ui: GameUi) {
     companion object {
         const val PORT = 8765
+        const val FACE_DIST = 4f
         const val MAX_HP = 100
         const val DAMAGE = 10
         const val WIN_SCORE = 3
@@ -58,6 +59,7 @@ class Game(private val ui: GameUi) {
     val inbox = ConcurrentLinkedQueue<String>()
 
     @Volatile var firing = false
+    @Volatile var sensorMode = false
     @Volatile var phase = Phase.MENU
         private set
     var calibrateRequested = false
@@ -75,6 +77,8 @@ class Game(private val ui: GameUi) {
     private var calibrated = false
     private var oppReady = false
     private var tracking = true
+    private var oppSensor = false
+    private val facing: Boolean get() = sensorMode || oppSensor
 
     private var ox = 0f
     private var oy = 0f
@@ -143,6 +147,7 @@ class Game(private val ui: GameUi) {
         oppScore = 0
         calibrated = false
         oppReady = false
+        oppSensor = false
         oppSeen = false
         oppSnap = false
         calibrateRequested = false
@@ -256,6 +261,13 @@ class Game(private val ui: GameUi) {
         myHp = MAX_HP
         oppHp = MAX_HP
         oppSeen = false
+        if (mode != Mode.BOT && facing) {
+            oppShared[0] = 0f
+            oppShared[1] = 0f
+            oppShared[2] = FACE_DIST
+            oppSeen = true
+            oppSnap = true
+        }
         msg = ""
     }
 
@@ -263,7 +275,7 @@ class Game(private val ui: GameUi) {
         cooldown -= dt
         if (mode != Mode.BOT) {
             posTimer -= dt
-            if (posTimer <= 0f && tracking) {
+            if (posTimer <= 0f && tracking && !facing) {
                 posTimer = 0.05f
                 val s = toShared(cp)
                 net?.send("POS ${f(s[0])} ${f(s[1])} ${f(s[2])}")
@@ -303,7 +315,8 @@ class Game(private val ui: GameUi) {
             val tca = cx * fwd[0] + cy * fwd[1] + cz * fwd[2]
             if (tca > 0f && tca < RANGE) {
                 val d2 = cx * cx + cy * cy + cz * cz - tca * tca
-                if (d2 < HIT_RADIUS * HIT_RADIUS) {
+                val rad = if (facing) 0.55f else HIT_RADIUS
+                if (d2 < rad * rad) {
                     hit = true
                     tEnd = tca
                 }
@@ -366,6 +379,13 @@ class Game(private val ui: GameUi) {
         }
     }
 
+    private fun calMsg(): String =
+        if (facing) "Berdiri BERHADAPAN dengan lawan (sekitar 4 meter), hadap lawan, lalu ketuk KALIBRASI bersamaan."
+        else CAL_MSG
+
+    /** Ubah koordinat bersama milik lawan ke kerangka kita saat kedua pemain berhadapan. */
+    private fun mirror(v: FloatArray): FloatArray = floatArrayOf(-v[0], v[1], FACE_DIST - v[2])
+
     private fun endRound(text: String) {
         phase = Phase.ROUND_END
         roundTimer = 3f
@@ -379,7 +399,12 @@ class Game(private val ui: GameUi) {
         when (p[0]) {
             "#CONNECTED" -> if (phase == Phase.CONNECTING) {
                 phase = Phase.CALIBRATE
-                msg = CAL_MSG
+                msg = calMsg()
+                net?.send(if (sensorMode) "HELLO S" else "HELLO A")
+            }
+            "HELLO" -> {
+                oppSensor = p.size >= 2 && p[1] == "S"
+                if (phase == Phase.CALIBRATE && !calibrated) msg = calMsg()
             }
             "#DISCONNECTED" -> if (phase != Phase.MENU && phase != Phase.OVER) {
                 toMenu("Koneksi dengan lawan terputus.")
@@ -391,7 +416,7 @@ class Game(private val ui: GameUi) {
                 oppReady = true
                 if (calibrated && phase == Phase.CALIBRATE) startPlay()
             }
-            "POS" -> if (p.size >= 4 && calibrated) {
+            "POS" -> if (p.size >= 4 && calibrated && !facing) {
                 oppShared[0] = p[1].toFloat()
                 oppShared[1] = p[2].toFloat()
                 oppShared[2] = p[3].toFloat()
@@ -401,8 +426,14 @@ class Game(private val ui: GameUi) {
                 }
             }
             "SHOT" -> if (p.size >= 7 && calibrated && (phase == Phase.PLAYING || phase == Phase.ROUND_END)) {
-                val a = toWorld(floatArrayOf(p[1].toFloat(), p[2].toFloat(), p[3].toFloat()))
-                val b = toWorld(floatArrayOf(p[4].toFloat(), p[5].toFloat(), p[6].toFloat()))
+                var qa = floatArrayOf(p[1].toFloat(), p[2].toFloat(), p[3].toFloat())
+                var qb = floatArrayOf(p[4].toFloat(), p[5].toFloat(), p[6].toFloat())
+                if (facing) {
+                    qa = mirror(qa)
+                    qb = mirror(qb)
+                }
+                val a = toWorld(qa)
+                val b = toWorld(qb)
                 beams.add(Beam(a, b, false))
             }
             "HIT" -> if (p.size >= 2 && phase == Phase.PLAYING) {

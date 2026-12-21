@@ -6,6 +6,7 @@ import android.opengl.Matrix
 import com.google.ar.core.TrackingState
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -27,7 +28,7 @@ class ArRenderer(private val activity: MainActivity, private val game: Game) : G
     private var time = 0f
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0f, 0f, 0f, 1f)
+        GLES20.glClearColor(0f, 0f, 0f, 0f)
         bg.init()
         shapes.initGl()
         texSet = false
@@ -42,6 +43,10 @@ class ArRenderer(private val activity: MainActivity, private val game: Game) : G
 
     override fun onDrawFrame(gl: GL10?) {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        if (activity.sensorMode) {
+            drawSensorFrame()
+            return
+        }
         val session = activity.session ?: return
 
         if (!texSet) {
@@ -81,7 +86,10 @@ class ArRenderer(private val activity: MainActivity, private val game: Game) : G
         camera.getProjectionMatrix(proj, 0, 0.05f, 100f)
         camera.getViewMatrix(view, 0)
         Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+        drawScene(cp)
+    }
 
+    private fun drawScene(cp: FloatArray) {
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
@@ -91,6 +99,34 @@ class ArRenderer(private val activity: MainActivity, private val game: Game) : G
         for (b in game.beams) drawBeam(b)
 
         GLES20.glDisable(GLES20.GL_BLEND)
+    }
+
+    private val rot = FloatArray(9)
+
+    /** Mode Sensor: arah bidik dari gyroscope, posisi tetap di titik kalibrasi. */
+    private fun drawSensorFrame() {
+        if (!activity.readRotationMatrix(rot)) return
+        val now = System.nanoTime()
+        val dt = if (lastNs == 0L) 0.016f else min(0.1f, (now - lastNs) / 1_000_000_000f)
+        lastNs = now
+        time += dt
+
+        // ENU (timur, utara, atas) -> dunia GL (timur, atas, selatan)
+        val right = floatArrayOf(rot[0], rot[6], -rot[3])
+        val up = floatArrayOf(rot[1], rot[7], -rot[4])
+        val back = floatArrayOf(rot[2], rot[8], -rot[5])
+        val fwd = floatArrayOf(-back[0], -back[1], -back[2])
+        val cp = floatArrayOf(0f, 0f, 0f)
+
+        game.update(dt, cp, fwd, right, up, true)
+
+        Matrix.perspectiveM(proj, 0, 62f, vw.toFloat() / max(1, vh).toFloat(), 0.05f, 100f)
+        view[0] = right[0]; view[1] = up[0]; view[2] = back[0]; view[3] = 0f
+        view[4] = right[1]; view[5] = up[1]; view[6] = back[1]; view[7] = 0f
+        view[8] = right[2]; view[9] = up[2]; view[10] = back[2]; view[11] = 0f
+        view[12] = 0f; view[13] = 0f; view[14] = 0f; view[15] = 1f
+        Matrix.multiplyMM(vp, 0, proj, 0, view, 0)
+        drawScene(cp)
     }
 
     private fun drawOpponent(cp: FloatArray) {

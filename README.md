@@ -29,6 +29,12 @@ Butuh JDK 17 + Android SDK (platform 34). Jalankan `gradle assembleDebug`
 | ID paket | `app/build.gradle.kts` (`applicationId`) |
 | Ikon | `app/src/main/res/drawable/ic_launcher.xml` |
 
+## Mode Sensor (HP tanpa ARCore)
+
+Kalau HP tidak mendukung ARCore, game otomatis memakai kamera + gyroscope. Arah bidik mengikuti HP,
+tapi langkah kaki tidak dilacak. Latihan vs bot berjalan normal. Untuk 2 pemain, kedua pemain berdiri
+berhadapan sekitar 4 meter, saling menghadap, lalu kalibrasi bersamaan.
+
 ## Cara main
 
 **Syarat HP:** mendukung ARCore (Google Play Services for AR) dan Android 7.0+.
