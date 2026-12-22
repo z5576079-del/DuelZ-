@@ -32,7 +32,7 @@ class Pages(private val v: GameView) {
         prism(c, 330f, W, H)
 
         ui.text(c, "DuelZ", 36f, 84f, 66f, Theme.ink, Theme.displayItalic)
-        ui.text(c, "Duel laser 2 sampai 4 pemain,", 40f, 108f, 13f, Theme.inkSoft)
+        ui.text(c, "Duel laser 2 sampai 6 pemain,", 40f, 108f, 13f, Theme.inkSoft)
         ui.text(c, "lewat Wi-Fi atau hotspot yang sama.", 40f, 125f, 13f, Theme.inkSoft)
 
         ui.button(c, "home.browse", 40f, 142f, 252f, 46f, "Cari room", Ui.PRIMARY, accent = Theme.spectrum[4], size = 17f)
@@ -164,12 +164,17 @@ class Pages(private val v: GameView) {
         )
         for ((i, row) in rows.withIndex()) {
             val (info, on) = row
-            val y = 70f + i * 78f
-            card(c, x, y, w, 62f)
-            ui.text(c, info.second, x + 18f, y + 28f, 18f, Theme.ink, Theme.display)
-            ui.text(c, info.third, x + 18f, y + 48f, 12f, Theme.inkSoft)
-            ui.toggle(c, info.first, x + w - 66f, y + 19f, on, v.tw(info.first, if (on) 1f else 0f, 0.25f, Ease::outBack))
+            val y = 58f + i * 70f
+            card(c, x, y, w, 58f)
+            ui.text(c, info.second, x + 18f, y + 26f, 18f, Theme.ink, Theme.display)
+            ui.text(c, info.third, x + 18f, y + 46f, 12f, Theme.inkSoft)
+            ui.toggle(c, info.first, x + w - 66f, y + 17f, on, v.tw(info.first, if (on) 1f else 0f, 0.25f, Ease::outBack))
         }
+        val y = 58f + 3 * 70f
+        card(c, x, y, w, 58f)
+        ui.text(c, "Kecepatan toleh", x + 18f, y + 26f, 18f, Theme.ink, Theme.display)
+        ui.text(c, "Seberapa cepat pandangan berputar saat digeser.", x + 18f, y + 46f, 12f, Theme.inkSoft)
+        ui.button(c, "set.sens", x + w - 112f, y + 14f, 94f, 30f, arrayOf("Pelan", "Sedang", "Cepat")[store.sens.coerceIn(0, 2)], size = 12f)
     }
 
     // ---------------------------------------------------------------- aturan main
@@ -182,10 +187,10 @@ class Pages(private val v: GameView) {
         var y = 86f
         val lines = listOf(
             "Satu orang membuat room, yang lain masuk lewat Cari room di Wi-Fi atau hotspot yang sama.",
-            "Stik gerak untuk berjalan. Tarik stik bidik untuk mengarahkan dan menembak.",
-            "Tiga kali kena membuatmu padam, lalu muncul lagi.",
+            "Jempol kiri berjalan. Geser sisi kanan untuk menoleh, tahan tombol Tembak untuk menembak.",
+            "Senjata: Prisma seimbang, Sebar untuk jarak dekat, Tombak untuk jarak jauh.",
             "Tembok menelan sinar. Cermin memantulkannya, sampai tiga kali.",
-            "Pemain atau tim yang lebih dulu mencapai target menang."
+            "Menang dengan mencapai target skor, atau jadi yang terakhir bertahan."
         )
         for (l in lines) {
             ui.fill(c, 30f, y - 8f, 6f, 6f, Theme.ink)
@@ -217,7 +222,7 @@ class Pages(private val v: GameView) {
         val W = v.W
         val s = v.session
         header(c, "Cari room")
-        ui.button(c, "browse.manual", W - 156f, 12f, 138f, 30f, "Masukkan IP", size = 12f)
+        ui.button(c, "browse.manual", W - 156f, 12f, 138f, 30f, "Masukkan kode", size = 12f)
 
         if (s.connecting) {
             radar(c, W / 2f, 180f)
@@ -239,7 +244,7 @@ class Pages(private val v: GameView) {
             val slide = (1f - Ease.outBack(v.appear("room" + r.ip, 0f, 0.4f))) * 60f
             card(c, x + slide, y, w, 56f)
             ui.text(c, r.name, x + slide + 16f, y + 24f, 18f, Theme.ink, Theme.display)
-            ui.text(c, "Peta " + r.map + ", " + r.players + " dari " + r.max + " pemain", x + slide + 16f, y + 44f, 11f, Theme.inkSoft)
+            ui.text(c, "Kode " + r.code + ", peta " + r.map + ", " + r.players + " dari " + r.max + " pemain", x + slide + 16f, y + 44f, 11f, Theme.inkSoft)
             val open = !r.inMatch && r.players < r.max
             val label = if (r.inMatch) "Sedang main" else if (r.players >= r.max) "Penuh" else "Gabung"
             ui.button(c, "browse.join:" + r.ip, x + slide + w - 124f, y + 11f, 108f, 32f, label, Ui.PRIMARY, open, Theme.spectrum[4], 13f)
@@ -264,7 +269,8 @@ class Pages(private val v: GameView) {
         val isHost = s.role == 1
         ui.button(c, "lobby.leave", 16f, 12f, 88f, 30f, "Keluar", Ui.DANGER, size = 12f)
         ui.text(c, s.roomName, 122f, 34f, 22f, Theme.ink, Theme.display)
-        ui.text(c, "IP host " + s.hostIp, W - 18f, 32f, 12f, Theme.inkSoft, Theme.body, Paint.Align.RIGHT)
+        ui.text(c, s.roomCode, W - 18f, 36f, 28f, Theme.ink, Theme.display, Paint.Align.RIGHT, 0.18f)
+        ui.text(c, "Kode room", W - 122f, 33f, 11f, Theme.inkSoft, Theme.body, Paint.Align.RIGHT)
 
         val colW = (W - 64f) / 3f
         val x1 = 16f
@@ -274,40 +280,41 @@ class Pages(private val v: GameView) {
         // ---- kolom pemain
         val list = s.roster.values.toList()
         for (i in 0 until MAX_PLAYERS) {
-            val y = 54f + i * 52f
+            val y = 52f + i * 37f
             val p = list.getOrNull(i)
             if (p == null) {
-                ui.dashed(c, x1, y, colW, 44f, Theme.inkFaint)
+                ui.dashed(c, x1, y, colW, 31f, Theme.inkFaint)
                 val dots = ".".repeat((v.time * 2f).toInt() % 4)
-                ui.text(c, "Menunggu pemain$dots", x1 + 16f, y + 27f, 12f, Theme.inkFaint)
+                ui.text(c, "Menunggu pemain$dots", x1 + 16f, y + 20f, 11f, Theme.inkFaint)
                 continue
             }
-            val pop = Ease.outBack(v.appear("slot" + p.id, i * 0.06f, 0.4f))
+            val pop = Ease.outBack(v.appear("slot" + p.id, i * 0.05f, 0.4f))
             val x = x1 - (1f - pop) * 70f
-            card(c, x, y, colW, 44f)
-            ui.fill(c, x, y, 12f, 44f, color(p.color))
-            ui.stroke(c, x, y, 12f, 44f, Theme.ink, 2f)
+            card(c, x, y, colW, 31f)
+            ui.fill(c, x, y, 10f, 31f, color(p.color))
+            ui.stroke(c, x, y, 10f, 31f, Theme.ink, 2f)
             val me = p.id == s.myId
             val team = if (s.mode == Rules.MODE_TEAM) (if (p.slot % 2 == 0) "Tim A" else "Tim B") else null
-            val sub = listOfNotNull(if (p.id == 0) "Host" else "${p.ping} ms", if (me) "kamu" else null, team).joinToString(", ")
-            ui.text(c, p.name, x + 22f, y + 20f, 15f, Theme.ink, Theme.bodyBold)
-            ui.text(c, sub, x + 22f, y + 36f, 10f, Theme.inkSoft)
+            val sub = listOfNotNull(Weapons.of(p.weapon).name, if (p.id == 0) "host" else "${p.ping} ms", team).joinToString(", ")
+            ui.text(c, p.name + if (me) " (kamu)" else "", x + 17f, y + 14f, 12f, Theme.ink, Theme.bodyBold)
+            ui.text(c, sub, x + 17f, y + 26f, 9f, Theme.inkSoft)
+            val bx = x + colW - 18f
             if (p.id == 0) {
-                ui.iconCrown(c, x + colW - 24f, y + 22f, 10f, Theme.spectrum[1])
+                ui.iconCrown(c, bx, y + 15f, 8f, Theme.spectrum[1])
             } else if (p.ready) {
                 val k = Ease.outElastic(v.appear("ready" + p.id, 0f, 0.6f))
-                ui.circle(c, x + colW - 24f, y + 22f, 13f * k, Theme.spectrum[2])
-                ui.circle(c, x + colW - 24f, y + 22f, 13f * k, Theme.ink, false, 2f)
-                ui.iconCheck(c, x + colW - 24f, y + 22f, 11f * k, Theme.white)
+                ui.circle(c, bx, y + 15f, 10f * k, Theme.spectrum[2])
+                ui.circle(c, bx, y + 15f, 10f * k, Theme.ink, false, 1.5f)
+                ui.iconCheck(c, bx, y + 15f, 8f * k, Theme.white)
             } else {
                 v.forget("ready" + p.id)
-                ui.text(c, "belum siap", x + colW - 10f, y + 26f, 10f, Theme.inkFaint, Theme.body, Paint.Align.RIGHT)
+                ui.circle(c, bx, y + 15f, 6f, Theme.inkFaint, false, 1.5f)
             }
         }
         val mine = s.me
-        ui.text(c, "Warna sinarmu", x1, 280f, 11f, Theme.inkSoft)
+        ui.text(c, "Warna sinarmu", x1, 286f, 11f, Theme.inkSoft)
         val taken = s.roster.values.filter { it.id != s.myId }.map { it.color }.toSet()
-        swatches(c, "lobby.color:", x1, 290f, colW, mine?.color ?: 0, taken)
+        swatches(c, "lobby.color:", x1, 292f, colW, mine?.color ?: 0, taken)
 
         // ---- kolom arena
         val map = s.map
@@ -322,8 +329,8 @@ class Pages(private val v: GameView) {
         ui.text(c, "Peta " + map.name, x2 + colW / 2f, ny + 21f, 16f, Theme.ink, Theme.display, Paint.Align.CENTER)
 
         val opts = listOf(
-            "lobby.mode" to (if (s.mode == Rules.MODE_TEAM) "Mode: tim" else "Mode: semua lawan"),
-            "lobby.limit" to "Target skor: ${s.limit}",
+            "lobby.mode" to arrayOf("Mode: semua lawan", "Mode: tim", "Mode: bertahan terakhir")[s.mode.coerceIn(0, 2)],
+            "lobby.limit" to (if (s.mode == Rules.MODE_LAST) "Nyawa: ${s.limit}" else "Target skor: ${s.limit}"),
             "lobby.pickups" to (if (s.pickupsOn) "Item: nyala" else "Item: mati")
         )
         for ((i, o) in opts.withIndex()) {
@@ -337,13 +344,19 @@ class Pages(private val v: GameView) {
         }
 
         // ---- kolom obrolan dan mulai
-        ui.fill(c, x3, 54f, colW, 130f, Theme.white)
-        ui.stroke(c, x3, 54f, colW, 130f, Theme.ink, 1.5f)
-        if (s.chat.isEmpty()) {
-            ui.text(c, "Sapa lawanmu dengan tombol di bawah.", x3 + 10f, 74f, 11f, Theme.inkFaint)
+        val ww = (colW - 12f) / 3f
+        for ((i, wp) in Weapons.all.withIndex()) {
+            val sel = (mine?.weapon ?: 0) == i
+            ui.button(c, "lobby.weapon:$i", x3 + i * (ww + 6f), 52f, ww - 2f, 28f, wp.name, if (sel) Ui.PRIMARY else Ui.SECONDARY, true, Theme.ink, 11f)
         }
-        var cy = 74f
-        for (line in s.chat) {
+        ui.text(c, Weapons.of(mine?.weapon ?: 0).desc, x3, 96f, 10f, Theme.inkSoft)
+        ui.fill(c, x3, 102f, colW, 84f, Theme.white)
+        ui.stroke(c, x3, 102f, colW, 84f, Theme.ink, 1.5f)
+        if (s.chat.isEmpty()) {
+            ui.text(c, "Sapa lawanmu dengan tombol di bawah.", x3 + 10f, 120f, 11f, Theme.inkFaint)
+        }
+        var cy = 118f
+        for (line in s.chat.takeLast(4)) {
             val slide = (1f - Ease.outCubic(line.age / 0.25f)) * 24f
             ui.fill(c, x3 + 8f + slide, cy - 9f, 4f, 11f, color(line.color))
             ui.text(c, line.who + ": " + line.text, x3 + 18f + slide, cy, 11f, Theme.ink)
@@ -388,19 +401,21 @@ class Pages(private val v: GameView) {
         ui.text(c, "Rentetan", 24f + w - 12f, 116f, 10f, Theme.inkSoft, Theme.body, Paint.Align.RIGHT)
         val top = maxOf(1, res.rows.maxOfOrNull { it.score } ?: 1)
         for ((i, r) in res.rows.withIndex()) {
-            val y = 122f + i * 46f
+            val step = minOf(46f, (v.H - 126f) / maxOf(1, res.rows.size))
+            val rh = step - 7f
+            val y = 122f + i * step
             val t = Ease.outCubic(v.appear("row$i", 0.25f + i * 0.12f, 0.5f))
             val x = 24f - (1f - t) * (w + 40f)
-            card(c, x, y, w, 38f)
-            ui.fill(c, x + 2f, y + 30f, (w - 4f) * (r.score.toFloat() / top) * t, 6f, color(r.color))
-            ui.text(c, "${i + 1}. ${r.name}" + if (r.id == s.myId) " (kamu)" else "", x + 12f, y + 23f, 14f, Theme.ink, Theme.bodyBold)
+            card(c, x, y, w, rh)
+            ui.fill(c, x + 2f, y + rh - 7f, (w - 4f) * (r.score.toFloat() / top) * t, 5f, color(r.color))
+            ui.text(c, "${i + 1}. ${r.name}" + if (r.id == s.myId) " (kamu)" else "", x + 12f, y + rh / 2f + 3f, 13f, Theme.ink, Theme.bodyBold)
             if (r.id == res.mvpId) {
                 val nameW = ui.measure("${i + 1}. ${r.name}" + if (r.id == s.myId) " (kamu)" else "", 14f, Theme.bodyBold)
-                ui.iconCrown(c, x + 28f + nameW, y + 18f, 8f, Theme.spectrum[1])
+                ui.iconCrown(c, x + 28f + nameW, y + rh / 2f - 2f, 7f, Theme.spectrum[1])
             }
-            ui.text(c, r.score.toString(), x + w - 130f, y + 25f, 18f, Theme.ink, Theme.display, Paint.Align.RIGHT)
-            ui.text(c, r.deaths.toString(), x + w - 72f, y + 25f, 14f, Theme.inkSoft, Theme.body, Paint.Align.RIGHT)
-            ui.text(c, r.streak.toString(), x + w - 12f, y + 25f, 14f, Theme.inkSoft, Theme.body, Paint.Align.RIGHT)
+            ui.text(c, r.score.toString(), x + w - 130f, y + rh / 2f + 5f, 17f, Theme.ink, Theme.display, Paint.Align.RIGHT)
+            ui.text(c, r.deaths.toString(), x + w - 72f, y + rh / 2f + 4f, 13f, Theme.inkSoft, Theme.body, Paint.Align.RIGHT)
+            ui.text(c, r.streak.toString(), x + w - 12f, y + rh / 2f + 4f, 13f, Theme.inkSoft, Theme.body, Paint.Align.RIGHT)
         }
 
         val x = 48f + w

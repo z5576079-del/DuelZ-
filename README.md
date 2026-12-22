@@ -1,12 +1,13 @@
 # DuelZ
 
-Game duel laser 2 sampai 4 pemain untuk Android, dilihat dari atas, lewat Wi-Fi atau hotspot yang sama.
+Game duel laser 2 sampai 6 pemain untuk Android dengan sudut pandang orang pertama, lewat Wi-Fi atau hotspot yang sama.
 Tanpa AR, tanpa kamera, tanpa bot. Orientasi dikunci landscape.
 
 ## Fitur
-- Room otomatis terdeteksi di jaringan lokal (atau masuk lewat IP)
-- Lobi: 4 slot pemain, pilih warna, status siap, obrolan cepat, ping
-- Host mengatur peta (Prisma, Kisi, Lorong), mode (semua lawan atau tim), target skor, item
+- Room otomatis terdeteksi di jaringan lokal (atau masuk pakai kode 4 huruf)
+- Lobi: 6 slot pemain, pilih warna, status siap, obrolan cepat, ping
+- Host mengatur peta (Prisma, Kisi, Lorong), mode (semua lawan, tim 3 lawan 3, atau bertahan terakhir), target skor, item
+- Tiga senjata: Prisma, Sebar, Tombak
 - Sinar yang memantul di cermin, item perisai, cepat, dan sinar tiga
 - Profil: nama, pangkat dan XP, statistik, pencapaian
 - Pengaturan: suara, getar, mode kidal

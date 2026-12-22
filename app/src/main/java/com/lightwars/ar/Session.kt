@@ -24,7 +24,7 @@ class FloatText(val x: Float, val y: Float, val text: String, val color: Int) {
 
 class ResultRow(
     val id: Int, val name: String, val color: Int,
-    val score: Int, val deaths: Int, val streak: Int, val team: Int
+    val score: Int, val deaths: Int, val streak: Int, val team: Int, val lives: Int
 )
 
 class ResultData(val rows: List<ResultRow>, val winLabel: String, val iWon: Boolean, val mvpId: Int)
@@ -34,6 +34,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
     companion object {
         val QUICK = listOf("Siap?", "Ayo mulai", "Tunggu dulu", "GG", "Mantap", "Sini kalau berani")
         val LIMITS = intArrayOf(5, 10, 15)
+        val LIVES = intArrayOf(1, 3, 5)
         const val STEP = 1f / 60f
     }
 
@@ -53,6 +54,11 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
     var pickupsOn = true
     var roomName = ""
     var hostIp = ""
+    var roomCode = ""
+    var kick = 0f
+    var hurtAngle = 0f
+    var hurtT = 0f
+    var hitMark = 0f
 
     var sim: Sim? = null
     val chat = ArrayList<ChatLine>()
@@ -83,7 +89,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
     private var pingT = 0f
 
     val me: Player? get() = roster[myId]
-    val limit: Int get() = LIMITS[limitIdx]
+    val limit: Int get() = if (mode == Rules.MODE_LAST) LIVES[limitIdx] else LIMITS[limitIdx]
     val map: MapDef get() = Maps.all[mapIdx]
 
     // ---------------------------------------------------------------- navigasi
@@ -116,6 +122,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         myId = 0
         roomName = clean(store.name) + " punya room"
         hostIp = NetUtil.localIp()
+        roomCode = (1..4).map { "ABCDEFGHJKLMNPQRSTUVWXYZ".random() }.joinToString("")
         val h = NetHost(inbox)
         host = h
         h.start { err ->
@@ -123,6 +130,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         }
         roster.clear()
         roster[0] = freshPlayer(0, store.name, store.color)
+        roster[0]?.weapon = store.weapon
         val b = Discovery(ctx)
         b.startBeacon()
         beacon = b
@@ -193,6 +201,30 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         sfx.play(Sfx.S.TAP)
     }
 
+    fun pickWeapon(w: Int) {
+        val m = me ?: return
+        store.weapon = w
+        if (role == 1) {
+            m.weapon = w
+            sendLobby()
+        } else {
+            client?.send("WEAPON|$w")
+        }
+        sfx.play(Sfx.S.READY)
+    }
+
+    /** Gabung pakai kode 4 huruf atau alamat IP. */
+    fun joinByCode(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        if (t.contains('.')) {
+            joinRoom(t)
+            return
+        }
+        val r = browse.live().firstOrNull { it.code.equals(t, true) }
+        if (r != null) joinRoom(r.ip) else say("Kode " + t.uppercase() + " tidak ditemukan di jaringan ini.")
+    }
+
     fun cycleMap(d: Int) {
         if (role != 1) return
         mapIdx = (mapIdx + d + Maps.all.size) % Maps.all.size
@@ -202,7 +234,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
 
     fun toggleMode() {
         if (role != 1) return
-        mode = if (mode == Rules.MODE_FFA) Rules.MODE_TEAM else Rules.MODE_FFA
+        mode = (mode + 1) % 3
         sendLobby()
         sfx.play(Sfx.S.TAP)
     }
@@ -262,9 +294,9 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
             if (!first) sb.append(';')
             first = false
             sb.append(p.id).append(',').append(p.name).append(',').append(p.color).append(',')
-                .append(if (p.ready) 1 else 0).append(',').append(p.ping)
+                .append(if (p.ready) 1 else 0).append(',').append(p.ping).append(',').append(p.weapon)
         }
-        return sb.toString()
+        return sb.append('|').append(roomCode).toString()
     }
 
     private fun sendLobby() {
@@ -276,13 +308,14 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
 
     private fun updateBeacon() {
         beacon?.setBeacon(
-            "DUELZ1|$roomName|${roster.size}|$MAX_PLAYERS|${map.name}|${if (screen == Screen.LOBBY) 0 else 1}"
+            "DUELZ1|$roomName|${roster.size}|$MAX_PLAYERS|${map.name}|${if (screen == Screen.LOBBY) 0 else 1}|$roomCode"
         )
     }
 
     private fun applyLobby(line: String) {
         val f = line.split('|')
-        if (f.size < 7) return
+        if (f.size < 8) return
+        roomCode = f[7]
         mapIdx = f[1].toInt().coerceIn(0, Maps.all.size - 1)
         mode = f[2].toInt()
         limitIdx = f[3].toInt().coerceIn(0, LIMITS.size - 1)
@@ -292,7 +325,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         var slot = 0
         for (rec in f[6].split(';')) {
             val a = rec.split(',')
-            if (a.size < 5) continue
+            if (a.size < 6) continue
             val id = a[0].toInt()
             seen.add(id)
             val p = roster.getOrPut(id) { Player(id) }
@@ -300,6 +333,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
             p.color = a[2].toInt()
             p.ready = a[3] == "1"
             p.ping = a[4].toInt()
+            p.weapon = a[5].toInt()
             p.slot = slot++
         }
         roster.keys.retainAll(seen)
@@ -370,6 +404,9 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         }
 
         noticeAge += dt
+        kick = maxOf(0f, kick - dt * 5f)
+        hurtT = maxOf(0f, hurtT - dt)
+        hitMark = maxOf(0f, hitMark - dt)
         for (c in chat) c.age += dt
         for (c in feed) c.age += dt
         feed.removeAll { it.age > 5f }
@@ -456,7 +493,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
     private fun finishMatch(s: Sim) {
         val rows = ArrayList<ResultRow>()
         for (p in s.players.values) {
-            rows.add(ResultRow(p.id, p.name, p.color, p.score, p.deaths, p.bestStreak, s.team(p)))
+            rows.add(ResultRow(p.id, p.name, p.color, p.score, p.deaths, p.bestStreak, s.team(p), if (p.connected) p.lives else 0))
         }
         val sb = StringBuilder("END|")
         var first = true
@@ -464,7 +501,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
             if (!first) sb.append(';')
             first = false
             sb.append(r.id).append(',').append(r.name).append(',').append(r.color).append(',')
-                .append(r.score).append(',').append(r.deaths).append(',').append(r.streak).append(',').append(r.team)
+                .append(r.score).append(',').append(r.deaths).append(',').append(r.streak).append(',').append(r.team).append(',').append(r.lives)
         }
         host?.broadcast(sb.toString())
         applyEnd(rows, s.mode)
@@ -480,6 +517,10 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
             val winTeam = if (a >= b) 0 else 1
             winLabel = if (winTeam == 0) "Tim A menang" else "Tim B menang"
             iWon = mine != null && mine.team == winTeam
+        } else if (md == Rules.MODE_LAST) {
+            val top = rows.maxWithOrNull(compareBy<ResultRow> { it.lives }.thenBy { it.score })
+            winLabel = (top?.name ?: "") + " bertahan terakhir"
+            iWon = top != null && top.id == myId
         } else {
             val top = rows.maxWithOrNull(compareBy<ResultRow> { it.score }.thenBy { -it.deaths })
             winLabel = (top?.name ?: "") + " menang"
@@ -538,6 +579,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
                 val p = freshPlayer(m.from, f[1], col)
                 roster[m.from] = p
                 h.sendTo(m.from, "WELCOME|${m.from}")
+                h.sendTo(m.from, "NEEDWEAPON")
                 sendLobby()
                 addChat(m.from, "bergabung")
                 h.broadcast("CHAT|${m.from}|bergabung")
@@ -555,6 +597,12 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
                     p.color = c
                     sendLobby()
                 }
+            }
+            line.startsWith("WEAPON|") -> {
+                val p = roster[m.from] ?: return
+                val w = line.substringAfter('|').toIntOrNull() ?: return
+                p.weapon = w.coerceIn(0, Weapons.all.size - 1)
+                sendLobby()
             }
             line.startsWith("CHAT|") -> {
                 val txt = line.substringAfter('|').take(24)
@@ -605,6 +653,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
                 screen = Screen.LOBBY
                 sfx.play(Sfx.S.PICK)
             }
+            line == "NEEDWEAPON" -> client?.send("WEAPON|${store.weapon}")
             line.startsWith("LOBBY|") -> applyLobby(line)
             line.startsWith("CHAT|") -> {
                 val f = line.split('|', limit = 3)
@@ -628,8 +677,8 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
                 val rows = ArrayList<ResultRow>()
                 for (rec in line.substringAfter('|').split(';')) {
                     val a = rec.split(',')
-                    if (a.size < 7) continue
-                    rows.add(ResultRow(a[0].toInt(), a[1], a[2].toInt(), a[3].toInt(), a[4].toInt(), a[5].toInt(), a[6].toInt()))
+                    if (a.size < 8) continue
+                    rows.add(ResultRow(a[0].toInt(), a[1], a[2].toInt(), a[3].toInt(), a[4].toInt(), a[5].toInt(), a[6].toInt(), a[7].toInt()))
                 }
                 applyEnd(rows, mode)
             }
@@ -648,6 +697,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
                 val pts = FloatArray(f.size - 2) { f[it + 2].toFloat() }
                 if (pts.size >= 4) beams.add(BeamFx(f[1].toInt(), pts))
                 val own = f[1].toInt() == myId
+                if (own) kick = 1f
                 sfx.play(Sfx.S.ZAP, if (own) 0.55f else 0.3f)
             }
             "H" -> {
@@ -660,8 +710,15 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
                     sfx.play(Sfx.S.HIT)
                     sfx.buzz(60)
                     shake = 0.5f
+                    val a = sim?.players?.get(v)
+                    val b = sim?.players?.get(by)
+                    if (a != null && b != null) {
+                        hurtAngle = kotlin.math.atan2(b.shownY - a.shownY, b.shownX - a.shownX)
+                        hurtT = 0.9f
+                    }
                 } else if (by == myId) {
                     sfx.play(Sfx.S.TICK, 0.7f)
+                    hitMark = 0.2f
                 }
             }
             "S" -> {

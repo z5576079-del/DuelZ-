@@ -9,16 +9,17 @@ import android.text.InputType
 import android.view.MotionEvent
 import android.view.View
 import android.widget.EditText
-import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.sin
 
 enum class Page { NONE, PROFILE, SETTINGS, HOWTO }
 
 /** Satu-satunya View aplikasi: menggambar semua layar dan menangani sentuhan. */
 class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Session) : View(ctx) {
     val ui = Ui()
-    private val arena = ArenaRenderer(ui)
+    private val arena = FpsRenderer(ui)
     private val pages = Pages(this)
 
     var page = Page.NONE
@@ -40,11 +41,13 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     var moveCy = 0f
     var moveX = 0f
     var moveY = 0f
-    var aimId = -1
-    var aimCx = 0f
-    var aimCy = 0f
-    var aimX = 0f
-    var aimY = 0f
+    var lookId = -1
+    private var lookX = 0f
+    var fireId = -1
+    private var fireX = 0f
+    val fireR = 40f
+    val fireCx: Float get() = if (store.leftHanded) 86f else W - 86f
+    val fireCy: Float get() = H - 92f
     private var pressPointer = -1
     private val bgPaint = Paint()
 
@@ -75,6 +78,24 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         H = h / d
     }
 
+    /** Stik gerak relatif terhadap arah pandang, diubah ke koordinat arena. */
+    private fun applyMove() {
+        val a = session.inAim
+        val fwd = -moveY / stickR
+        val side = moveX / stickR
+        session.inMx = cos(a) * fwd - sin(a) * side
+        session.inMy = sin(a) * fwd + cos(a) * side
+    }
+
+    private fun turn(dx: Float) {
+        val k = floatArrayOf(0.005f, 0.008f, 0.012f)[store.sens.coerceIn(0, 2)]
+        var a = session.inAim + dx * k
+        val tau = (2 * Math.PI).toFloat()
+        while (a > Math.PI) a -= tau
+        while (a < -Math.PI) a += tau
+        session.inAim = a
+    }
+
     // ---------------------------------------------------------------- gambar
 
     override fun onDraw(canvas: Canvas) {
@@ -82,6 +103,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         val dt = if (lastNs == 0L) 0.016f else min(0.05f, (now - lastNs) / 1_000_000_000f)
         lastNs = now
         time += dt
+        applyMove()
         session.update(dt)
         for (t in tweens.values) t.step(dt)
         for (k in armed.keys.toList()) if ((armed[k] ?: 0f) <= time) armed.remove(k)
@@ -203,12 +225,10 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             id == "home.settings" -> page = Page.SETTINGS
             id == "home.howto" -> page = Page.HOWTO
             id == "back" -> onBack()
-            id == "browse.manual" -> promptText("Masuk lewat IP", store.lastIp, "mis. 192.168.1.5") { ip ->
-                val t = ip.trim()
-                if (t.isNotEmpty()) s.joinRoom(t)
-            }
+            id == "browse.manual" -> promptText("Kode room atau IP host", "", "mis. KMTR atau 192.168.1.5") { s.joinByCode(it) }
             id.startsWith("browse.join:") -> s.joinRoom(id.substringAfter(':'))
             id == "lobby.ready" -> s.toggleReady()
+            id.startsWith("lobby.weapon:") -> s.pickWeapon(id.substringAfter(':').toInt())
             id == "lobby.start" -> s.startMatch()
             id == "lobby.leave" -> s.leave(true)
             id == "lobby.map-" -> s.cycleMap(-1)
@@ -233,6 +253,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             id == "set.sound" -> store.sound = !store.sound
             id == "set.vibe" -> store.vibrate = !store.vibrate
             id == "set.left" -> store.leftHanded = !store.leftHanded
+            id == "set.sens" -> store.sens = (store.sens + 1) % 3
         }
     }
 
@@ -298,7 +319,11 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             return
         }
         if (inMatch()) {
-            if (isMoveZone(x)) {
+            if (fireId == -1 && hypot(x - fireCx, y - fireCy) <= fireR + 16f) {
+                fireId = id
+                fireX = x
+                session.inFire = true
+            } else if (isMoveZone(x)) {
                 if (moveId == -1) {
                     moveId = id
                     moveCx = x
@@ -306,12 +331,9 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
                     moveX = 0f
                     moveY = 0f
                 }
-            } else if (aimId == -1) {
-                aimId = id
-                aimCx = x
-                aimCy = y
-                aimX = 0f
-                aimY = 0f
+            } else if (lookId == -1) {
+                lookId = id
+                lookX = x
             }
         }
     }
@@ -329,18 +351,14 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             val k = if (l > stickR) stickR / l else 1f
             moveX = dx * k
             moveY = dy * k
-            session.inMx = moveX / stickR
-            session.inMy = moveY / stickR
         }
-        if (id == aimId) {
-            val dx = x - aimCx
-            val dy = y - aimCy
-            val l = hypot(dx, dy)
-            val k = if (l > stickR) stickR / l else 1f
-            aimX = dx * k
-            aimY = dy * k
-            if (l > 10f) session.inAim = atan2(dy, dx)
-            session.inFire = l > 16f
+        if (id == lookId) {
+            turn(x - lookX)
+            lookX = x
+        }
+        if (id == fireId) {
+            turn(x - fireX)
+            fireX = x
         }
     }
 
@@ -358,26 +376,20 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             moveId = -1
             moveX = 0f
             moveY = 0f
-            session.inMx = 0f
-            session.inMy = 0f
         }
-        if (id == aimId) {
-            aimId = -1
-            aimX = 0f
-            aimY = 0f
+        if (id == lookId) lookId = -1
+        if (id == fireId) {
+            fireId = -1
             session.inFire = false
         }
     }
 
     private fun releaseSticks() {
         moveId = -1
-        aimId = -1
+        lookId = -1
+        fireId = -1
         moveX = 0f
         moveY = 0f
-        aimX = 0f
-        aimY = 0f
-        session.inMx = 0f
-        session.inMy = 0f
         session.inFire = false
     }
 }

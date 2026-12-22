@@ -22,7 +22,7 @@ import kotlin.concurrent.thread
 
 const val GAME_PORT = 47820
 const val BEACON_PORT = 47821
-const val MAX_PLAYERS = 4
+const val MAX_PLAYERS = 6
 
 /** Pesan masuk. `from` = id koneksi di sisi host, selalu 0 di sisi klien. */
 class NetMsg(val from: Int, val line: String)
@@ -201,7 +201,8 @@ class RoomInfo(
     val players: Int,
     val max: Int,
     val map: String,
-    val inMatch: Boolean
+    val inMatch: Boolean,
+    val code: String
 ) {
     @Volatile
     var seen = System.currentTimeMillis()
@@ -255,7 +256,7 @@ class Discovery(private val ctx: Context) {
                         val f = txt.split('|')
                         if (f.size >= 7 && f[0] == "DUELZ1") {
                             val ip = pk.address.hostAddress ?: continue
-                            rooms[ip] = RoomInfo(ip, f[1], f[2].toInt(), f[3].toInt(), f[4], f[5] == "1")
+                            rooms[ip] = RoomInfo(ip, f[1], f[2].toInt(), f[3].toInt(), f[4], f[5] == "1", f[6])
                         }
                     } catch (e: SocketTimeoutException) {
                         // lanjut

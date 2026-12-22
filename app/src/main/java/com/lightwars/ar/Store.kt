@@ -17,6 +17,14 @@ class Store(ctx: Context) {
         get() = p.getInt("color", 3)
         set(v) = p.edit().putInt("color", v).apply()
 
+    var weapon: Int
+        get() = p.getInt("weapon", 0)
+        set(v) = p.edit().putInt("weapon", v).apply()
+
+    var sens: Int
+        get() = p.getInt("sens", 1)
+        set(v) = p.edit().putInt("sens", v).apply()
+
     var sound: Boolean
         get() = p.getBoolean("sound", true)
         set(v) = p.edit().putBoolean("sound", v).apply()

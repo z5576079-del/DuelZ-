@@ -75,6 +75,8 @@ class Pickup(val x: Float, val y: Float) {
 }
 
 class Player(val id: Int) {
+    var weapon = 0
+    var lives = 0
     var name = "Pemain"
     var color = 0
     var slot = 0
@@ -114,6 +116,21 @@ class Player(val id: Int) {
     var seen = false
 }
 
+class Weapon(
+    val name: String, val desc: String, val dmg: Int, val cd: Float,
+    val range: Float, val bounces: Int, val spread: FloatArray
+)
+
+object Weapons {
+    val all = listOf(
+        Weapon("Prisma", "Seimbang, pantul 3 kali.", 34, 0.55f, 45f, 3, floatArrayOf(0f)),
+        Weapon("Sebar", "Lima sinar, mematikan dari dekat.", 20, 0.9f, 9f, 1, floatArrayOf(-0.14f, -0.07f, 0f, 0.07f, 0.14f)),
+        Weapon("Tombak", "Sakit dan jauh, tapi lambat.", 70, 1.35f, 60f, 1, floatArrayOf(0f))
+    )
+
+    fun of(i: Int): Weapon = all[i.coerceIn(0, all.size - 1)]
+}
+
 class BeamFx(val owner: Int, val pts: FloatArray) {
     var life = LIFE
 
@@ -138,6 +155,7 @@ object Rules {
     const val TRIPLE_TIME = 9f
     const val MODE_FFA = 0
     const val MODE_TEAM = 1
+    const val MODE_LAST = 2
 }
 
 fun f2(v: Float): String = String.format(Locale.US, "%.2f", v)
@@ -173,6 +191,7 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
 
     fun addPlayer(p: Player) {
         players[p.id] = p
+        p.lives = if (mode == Rules.MODE_LAST) limit else 0
         spawn(p)
         p.hp = Rules.MAX_HP
     }
@@ -221,6 +240,7 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
         for (p in players.values) {
             if (!p.connected) continue
             if (!p.alive) {
+                if (mode == Rules.MODE_LAST && p.lives <= 0) continue
                 p.respawnT -= dt
                 if (p.respawnT <= 0f) {
                     spawn(p)
@@ -258,6 +278,7 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
                 }
             }
         }
+        if (mode == Rules.MODE_LAST && !over) checkWin()
         if (usePickups) {
             for (pk in pickups) {
                 if (!pk.active) {
@@ -304,22 +325,20 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
     // ---------------------------------------------------------------- tembak
 
     private fun fire(p: Player) {
-        p.fireCd = Rules.FIRE_CD
+        val wp = Weapons.of(p.weapon)
+        p.fireCd = wp.cd
         val ox = p.x + cos(p.angle) * (Rules.RADIUS + 0.1f)
         val oy = p.y + sin(p.angle) * (Rules.RADIUS + 0.1f)
-        if (p.tripleT > 0f) {
-            for (off in floatArrayOf(-0.22f, 0f, 0.22f)) cast(p, ox, oy, p.angle + off)
-        } else {
-            cast(p, ox, oy, p.angle)
-        }
+        val fan = if (p.tripleT > 0f) floatArrayOf(-0.22f, 0f, 0.22f) else floatArrayOf(0f)
+        for (f in fan) for (off in wp.spread) cast(p, ox, oy, p.angle + f + off, wp)
     }
 
-    private fun cast(owner: Player, sx: Float, sy: Float, ang: Float) {
+    private fun cast(owner: Player, sx: Float, sy: Float, ang: Float, wp: Weapon) {
         var ox = sx
         var oy = sy
         var dx = cos(ang)
         var dy = sin(ang)
-        var remaining = Rules.BEAM_RANGE
+        var remaining = wp.range
         val pts = ArrayList<Float>()
         pts.add(ox)
         pts.add(oy)
@@ -363,10 +382,10 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
             pts.add(hy)
             remaining -= bestT
             if (kind == 3 && victim != null) {
-                damage(victim, owner, Rules.DAMAGE)
+                damage(victim, owner, wp.dmg)
                 break
             }
-            if (kind == 2 && bounces < Rules.MAX_BOUNCE) {
+            if (kind == 2 && bounces < wp.bounces) {
                 val dot = dx * nx + dy * ny
                 dx -= 2f * dot * nx
                 dy -= 2f * dot * ny
@@ -446,6 +465,7 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
             v.alive = false
             v.respawnT = Rules.RESPAWN
             v.deaths++
+            if (mode == Rules.MODE_LAST) v.lives--
             v.streak = 0
             by.score++
             by.streak++
@@ -456,7 +476,14 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
     }
 
     private fun checkWin() {
-        if (mode == Rules.MODE_TEAM) {
+        if (over) return
+        if (mode == Rules.MODE_LAST) {
+            val left = players.values.filter { it.connected && it.lives > 0 }
+            if (left.size <= 1) {
+                over = true
+                winnerLabel = left.firstOrNull()?.name ?: ""
+            }
+        } else if (mode == Rules.MODE_TEAM) {
             for (t in 0..1) {
                 if (teamScore(t) >= limit) {
                     over = true
@@ -488,7 +515,7 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
                 .append(',').append(if (p.shield) 1 else 0).append(',').append(f2(p.speedT))
                 .append(',').append(f2(p.tripleT)).append(',').append(p.score).append(',').append(p.deaths)
                 .append(',').append(f2(p.respawnT)).append(',').append(f2(p.spawnShield))
-                .append(',').append(p.bestStreak)
+                .append(',').append(p.bestStreak).append(',').append(p.lives)
         }
         sb.append('|')
         for (pk in pickups) sb.append(if (pk.active) (pk.type + 1) else 0)
@@ -502,7 +529,7 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
         for (rec in parts[1].split(';')) {
             if (rec.isEmpty()) continue
             val f = rec.split(',')
-            if (f.size < 14) continue
+            if (f.size < 15) continue
             val p = players[f[0].toInt()] ?: continue
             val first = !p.seen
             p.seen = true
@@ -519,6 +546,7 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
             p.respawnT = f[11].toFloat()
             p.spawnShield = f[12].toFloat()
             p.bestStreak = f[13].toInt()
+            p.lives = f[14].toInt()
             if (first) {
                 p.shownX = p.tx
                 p.shownY = p.ty
