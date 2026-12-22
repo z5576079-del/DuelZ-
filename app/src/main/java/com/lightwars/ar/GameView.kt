@@ -20,6 +20,10 @@ enum class Page { NONE, PROFILE, SETTINGS, HOWTO }
 class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Session) : View(ctx) {
     val ui = Ui()
     private val arena = FpsRenderer(ui)
+    private val camArena = CamRenderer(ui)
+    var feed: CameraFeed? = null
+    var onNeedCamera: () -> Unit = {}
+    private var lastScreen = Screen.HOME
     private val pages = Pages(this)
 
     var page = Page.NONE
@@ -78,8 +82,30 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         H = h / d
     }
 
+    private fun cameraBattle() = inMatch() && session.medium == 0
+
+    fun cameraProblem(): String? {
+        val granted = context.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        return if (!granted) "Izin kamera belum diberikan." else feed?.error
+    }
+
+    /** Kamera hanya menyala selama perang; izin diminta sejak di lobi. */
+    private fun syncCamera() {
+        val want = if (cameraBattle()) View.VISIBLE else View.GONE
+        feed?.let { if (it.visibility != want) it.visibility = want }
+        if (session.screen != lastScreen) {
+            if (session.screen == Screen.LOBBY && cameraProblem() != null) onNeedCamera()
+            lastScreen = session.screen
+        }
+    }
+
     /** Stik gerak relatif terhadap arah pandang, diubah ke koordinat arena. */
     private fun applyMove() {
+        if (session.medium == 0) {
+            session.inMx = 0f
+            session.inMy = 0f
+            return
+        }
         val a = session.inAim
         val fwd = -moveY / stickR
         val side = moveX / stickR
@@ -105,6 +131,8 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         time += dt
         applyMove()
         session.update(dt)
+        syncCamera()
+        if (cameraBattle() && fireId != -1) session.pullTrigger(feed?.target?.takeIf { System.currentTimeMillis() - it.time < 400 })
         for (t in tweens.values) t.step(dt)
         for (k in armed.keys.toList()) if ((armed[k] ?: 0f) <= time) armed.remove(k)
 
@@ -122,7 +150,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         canvas.save()
         canvas.scale(d, d)
         ui.hits.clear()
-        drawBackground(canvas)
+        if (!cameraBattle()) drawBackground(canvas)
 
         when (session.screen) {
             Screen.HOME -> when (page) {
@@ -133,7 +161,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             }
             Screen.BROWSE -> pages.browse(canvas)
             Screen.LOBBY -> pages.lobby(canvas)
-            Screen.COUNTDOWN, Screen.MATCH -> arena.draw(canvas, this)
+            Screen.COUNTDOWN, Screen.MATCH -> if (session.medium == 0) camArena.draw(canvas, this) else arena.draw(canvas, this)
             Screen.RESULT -> pages.result(canvas)
         }
 
@@ -228,6 +256,13 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             id == "browse.manual" -> promptText("Kode room atau IP host", "", "mis. KMTR atau 192.168.1.5") { s.joinByCode(it) }
             id.startsWith("browse.join:") -> s.joinRoom(id.substringAfter(':'))
             id == "lobby.ready" -> s.toggleReady()
+            id == "lobby.medium" -> s.toggleMedium()
+            id == "cam.reload" -> s.reload()
+            id == "cam.shield" -> s.useShield()
+            id == "cam.permit" -> {
+                onNeedCamera()
+                feed?.restart()
+            }
             id.startsWith("lobby.weapon:") -> s.pickWeapon(id.substringAfter(':').toInt())
             id == "lobby.start" -> s.startMatch()
             id == "lobby.leave" -> s.leave(true)
@@ -313,6 +348,11 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
 
     private fun down(id: Int, x: Float, y: Float) {
         val h = findHit(x, y)
+        if (h != null && h.id.startsWith("cam.") && h.id != "cam.permit") {
+            sfx.play(Sfx.S.TAP)
+            if (h.id == "cam.reload") session.reload() else session.useShield()
+            return
+        }
         if (h != null && pressPointer == -1) {
             ui.pressed = h.id
             pressPointer = id
@@ -322,7 +362,9 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             if (fireId == -1 && hypot(x - fireCx, y - fireCy) <= fireR + 16f) {
                 fireId = id
                 fireX = x
-                session.inFire = true
+                session.inFire = session.medium == 1
+            } else if (session.medium == 0) {
+                return
             } else if (isMoveZone(x)) {
                 if (moveId == -1) {
                     moveId = id

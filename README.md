@@ -1,7 +1,14 @@
 # DuelZ
 
 Game duel laser 2 sampai 6 pemain untuk Android dengan sudut pandang orang pertama, lewat Wi-Fi atau hotspot yang sama.
-Tanpa AR, tanpa kamera, tanpa bot. Orientasi dikunci landscape.
+Perang dilakukan lewat kamera: orang pertama, memegang senjata, membidik teman sungguhan. Tanpa ARCore dan tanpa bot.
+Orientasi dikunci landscape.
+
+## Medan kamera
+- Deteksi tubuh berjalan di HP (ML Kit); gambar tidak disimpan atau dikirim
+- Dengan 2 pemain, tubuh yang terlihat dianggap lawan. Lebih dari 2: pakai baju sewarna dengan sinar yang dipilih
+- Kena kepala lebih sakit, ada isi ulang dan perisai
+- Host juga bisa memilih medan Arena 3D (virtual, pakai stik)
 
 ## Fitur
 - Room otomatis terdeteksi di jaringan lokal (atau masuk pakai kode 4 huruf)

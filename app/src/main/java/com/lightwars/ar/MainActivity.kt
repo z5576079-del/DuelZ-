@@ -6,12 +6,16 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.Manifest
+import android.content.pm.PackageManager
 
 class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var sfx: Sfx
     private lateinit var session: Session
     private lateinit var view: GameView
+    private lateinit var feed: CameraFeed
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,7 +29,34 @@ class MainActivity : Activity() {
         sfx = Sfx(applicationContext, store)
         session = Session(applicationContext, store, sfx)
         view = GameView(this, store, sfx, session)
-        setContentView(view)
+        feed = CameraFeed(this)
+        feed.visibility = View.GONE
+        view.feed = feed
+        view.onNeedCamera = {
+            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
+            }
+        }
+        val root = FrameLayout(this)
+        root.addView(feed, FrameLayout.LayoutParams(-1, -1))
+        root.addView(view, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, perms, results)
+        if (results.isNotEmpty() && results[0] == PackageManager.PERMISSION_GRANTED) feed.restart()
+        else session.say("Tanpa izin kamera, medan Kamera tidak bisa dipakai.")
+    }
+
+    override fun onPause() {
+        feed.stop()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (feed.visibility == View.VISIBLE) feed.restart()
     }
 
     @Suppress("DEPRECATION")
@@ -50,6 +81,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         session.shutdown()
+        feed.close()
         sfx.release()
         super.onDestroy()
     }

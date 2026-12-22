@@ -36,6 +36,8 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         val LIMITS = intArrayOf(5, 10, 15)
         val LIVES = intArrayOf(1, 3, 5)
         const val STEP = 1f / 60f
+        const val RELOAD = 1.4f
+        const val SHIELD_WAIT = 20f
     }
 
     var screen = Screen.HOME
@@ -55,6 +57,11 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
     var roomName = ""
     var hostIp = ""
     var roomCode = ""
+    var medium = 0 // 0 kamera, 1 arena 3D
+    var ammo = 0
+    var reloadT = 0f
+    var shieldCd = 0f
+    private var shotCd = 0f
     var kick = 0f
     var hurtAngle = 0f
     var hurtT = 0f
@@ -246,6 +253,84 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         sfx.play(Sfx.S.TAP)
     }
 
+    fun toggleMedium() {
+        if (role != 1) return
+        medium = 1 - medium
+        sendLobby()
+        sfx.play(Sfx.S.TAP)
+    }
+
+    // ---------------------------------------------------------------- senjata mode kamera
+
+    /** Pemain yang sedang dilihat kamera: lawan satu-satunya, atau lawan yang warnanya cocok dengan baju. */
+    fun identify(t: Target): Player? {
+        val s = sim ?: return null
+        val self = s.players[myId] ?: return null
+        val foes = s.players.values.filter { it !== self && it.connected && s.team(it) != s.team(self) }
+        if (foes.size <= 1) return foes.firstOrNull()
+        if (t.sat < 0.25f) return null
+        var best: Player? = null
+        var bestD = 40f
+        val hsv = FloatArray(3)
+        for (p in s.players.values) {
+            if (p === self || !p.connected) continue
+            android.graphics.Color.colorToHSV(Theme.spectrum[p.color.coerceIn(0, Theme.spectrum.size - 1)], hsv)
+            var diff = kotlin.math.abs(hsv[0] - t.hue)
+            if (diff > 180f) diff = 360f - diff
+            if (diff < bestD) {
+                bestD = diff
+                best = p
+            }
+        }
+        return if (best != null && s.team(best) != s.team(self)) best else null
+    }
+
+    fun reload() {
+        val p = me ?: return
+        if (reloadT > 0f || ammo >= Weapons.of(p.weapon).mag) return
+        reloadT = RELOAD
+        sfx.play(Sfx.S.BACK)
+    }
+
+    /** Dipanggil tiap frame selama tombol tembak ditahan di mode kamera. */
+    fun pullTrigger(t: Target?) {
+        val s = sim ?: return
+        val p = s.players[myId] ?: return
+        if (screen != Screen.MATCH || !p.alive || shotCd > 0f || reloadT > 0f) return
+        if (ammo <= 0) {
+            reload()
+            return
+        }
+        val wp = Weapons.of(p.weapon)
+        shotCd = wp.cd
+        ammo--
+        kick = 1f
+        sfx.play(Sfx.S.ZAP, 0.7f)
+        sfx.buzz(20)
+        var target = -1
+        var part = 0
+        if (t != null) {
+            val who = identify(t)
+            val zone = t.hitAtCenter(wp.camTol)
+            if (who != null && zone > 0) {
+                target = who.id
+                // senjata Sebar lemah untuk target jauh
+                part = if (p.weapon == 1 && (t.right - t.left) < t.iw * 0.14f) 3 else zone
+            }
+        }
+        if (role == 1) s.cameraShot(p, target, part) else client?.send("CAM|$target|$part")
+        if (ammo == 0) reload()
+    }
+
+    fun useShield() {
+        val s = sim ?: return
+        val p = s.players[myId] ?: return
+        if (!pickupsOn || shieldCd > 0f || !p.alive) return
+        shieldCd = SHIELD_WAIT
+        if (role == 1) s.raiseShield(p) else client?.send("SHIELD")
+        sfx.play(Sfx.S.SHIELD)
+    }
+
     fun togglePickups() {
         if (role != 1) return
         pickupsOn = !pickupsOn
@@ -296,7 +381,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
             sb.append(p.id).append(',').append(p.name).append(',').append(p.color).append(',')
                 .append(if (p.ready) 1 else 0).append(',').append(p.ping).append(',').append(p.weapon)
         }
-        return sb.append('|').append(roomCode).toString()
+        return sb.append('|').append(roomCode).append('|').append(medium).toString()
     }
 
     private fun sendLobby() {
@@ -314,8 +399,9 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
 
     private fun applyLobby(line: String) {
         val f = line.split('|')
-        if (f.size < 8) return
+        if (f.size < 9) return
         roomCode = f[7]
+        medium = f[8].toInt()
         mapIdx = f[1].toInt().coerceIn(0, Maps.all.size - 1)
         mode = f[2].toInt()
         limitIdx = f[3].toInt().coerceIn(0, LIMITS.size - 1)
@@ -345,13 +431,19 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         if (!canStart()) return
         var i = 0
         for (p in roster.values) p.slot = i++
-        host?.broadcast("START|$mapIdx|$mode|$limitIdx|${if (pickupsOn) 1 else 0}")
+        host?.broadcast("START|$mapIdx|$mode|$limitIdx|${if (pickupsOn) 1 else 0}|$medium")
         beginMatch()
         sim?.let { host?.broadcast(it.snapshot()) }
     }
 
     private fun beginMatch() {
-        val s = Sim(map, mode, limit, pickupsOn)
+        val s = Sim(map, mode, limit, pickupsOn && medium == 1)
+        // di dunia nyata pemain perlu waktu berjalan mencari posisi baru
+        if (medium == 0) s.respawnTime = 5f
+        ammo = Weapons.of(me?.weapon ?: 0).mag
+        reloadT = 0f
+        shieldCd = 0f
+        shotCd = 0f
         for (p in roster.values) {
             p.score = 0
             p.deaths = 0
@@ -405,6 +497,21 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
 
         noticeAge += dt
         kick = maxOf(0f, kick - dt * 5f)
+        shotCd = maxOf(0f, shotCd - dt)
+        shieldCd = maxOf(0f, shieldCd - dt)
+        if (reloadT > 0f) {
+            reloadT -= dt
+            if (reloadT <= 0f) {
+                reloadT = 0f
+                ammo = Weapons.of(me?.weapon ?: 0).mag
+                sfx.play(Sfx.S.READY, 0.6f)
+            }
+        }
+        // hidup lagi dengan magasin penuh
+        if (screen == Screen.MATCH && medium == 0 && me?.alive == false) {
+            ammo = Weapons.of(me?.weapon ?: 0).mag
+            reloadT = 0f
+        }
         hurtT = maxOf(0f, hurtT - dt)
         hitMark = maxOf(0f, hitMark - dt)
         for (c in chat) c.age += dt
@@ -614,6 +721,15 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
                 val t = line.substringAfter('|').toLongOrNull() ?: return
                 p.ping = (System.currentTimeMillis() - t).toInt().coerceIn(0, 999)
             }
+            line.startsWith("CAM|") -> {
+                val p = roster[m.from] ?: return
+                val f = line.split('|')
+                if (medium == 0 && screen == Screen.MATCH && f.size >= 3) sim?.cameraShot(p, f[1].toInt(), f[2].toInt())
+            }
+            line == "SHIELD" -> {
+                val p = roster[m.from] ?: return
+                if (medium == 0 && pickupsOn) sim?.raiseShield(p)
+            }
             line.startsWith("IN|") -> {
                 val p = roster[m.from] ?: return
                 val f = line.split('|')
@@ -666,6 +782,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
                 mode = f[2].toInt()
                 limitIdx = f[3].toInt().coerceIn(0, LIMITS.size - 1)
                 pickupsOn = f[4] == "1"
+                medium = f[5].toInt()
                 beginMatch()
             }
             line.startsWith("SNAP ") -> {
@@ -752,6 +869,9 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
                 if (i >= 0) {
                     // status item dari snapshot
                 }
+            }
+            "C" -> {
+                if (f[1].toInt() != myId) sfx.play(Sfx.S.ZAP, 0.35f)
             }
             "R" -> {
                 val pid = f[1].toInt()

@@ -118,14 +118,16 @@ class Player(val id: Int) {
 
 class Weapon(
     val name: String, val desc: String, val dmg: Int, val cd: Float,
-    val range: Float, val bounces: Int, val spread: FloatArray
+    val range: Float, val bounces: Int, val spread: FloatArray,
+    // mode kamera: damage, toleransi bidik (bagian dari tinggi gambar), isi magasin
+    val camDmg: Int, val camTol: Float, val mag: Int
 )
 
 object Weapons {
     val all = listOf(
-        Weapon("Prisma", "Seimbang, pantul 3 kali.", 34, 0.55f, 45f, 3, floatArrayOf(0f)),
-        Weapon("Sebar", "Lima sinar, mematikan dari dekat.", 20, 0.9f, 9f, 1, floatArrayOf(-0.14f, -0.07f, 0f, 0.07f, 0.14f)),
-        Weapon("Tombak", "Sakit dan jauh, tapi lambat.", 70, 1.35f, 60f, 1, floatArrayOf(0f))
+        Weapon("Prisma", "Seimbang, pantul 3 kali.", 34, 0.55f, 45f, 3, floatArrayOf(0f), 25, 0.02f, 12),
+        Weapon("Sebar", "Lima sinar, mematikan dari dekat.", 20, 0.9f, 9f, 1, floatArrayOf(-0.14f, -0.07f, 0f, 0.07f, 0.14f), 34, 0.09f, 5),
+        Weapon("Tombak", "Sakit dan jauh, tapi lambat.", 70, 1.35f, 60f, 1, floatArrayOf(0f), 60, 0.004f, 4)
     )
 
     fun of(i: Int): Weapon = all[i.coerceIn(0, all.size - 1)]
@@ -171,6 +173,7 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
     var time = 0f
     var over = false
     var winnerLabel = ""
+    var respawnTime = Rules.RESPAWN
 
     init {
         for (p in map.pickups) {
@@ -324,6 +327,26 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
 
     // ---------------------------------------------------------------- tembak
 
+    /** Tembakan mode kamera. Penembak menentukan siapa yang kena; host yang menghitung. */
+    fun cameraShot(p: Player, targetId: Int, part: Int) {
+        if (over || !p.alive || p.fireCd > 0.2f) return
+        val wp = Weapons.of(p.weapon)
+        p.fireCd = wp.cd
+        events.add("C ${p.id} $targetId $part")
+        val v = players[targetId] ?: return
+        if (part == 0 || !v.alive || !v.connected || team(v) == team(p)) return
+        val dmg = when (part) {
+            2 -> wp.camDmg * 8 / 5
+            3 -> wp.camDmg / 3
+            else -> wp.camDmg
+        }
+        damage(v, p, dmg)
+    }
+
+    fun raiseShield(p: Player) {
+        if (p.alive) p.shield = true
+    }
+
     private fun fire(p: Player) {
         val wp = Weapons.of(p.weapon)
         p.fireCd = wp.cd
@@ -463,7 +486,7 @@ class Sim(val map: MapDef, val mode: Int, val limit: Int, val usePickups: Boolea
         if (v.hp <= 0) {
             v.hp = 0
             v.alive = false
-            v.respawnT = Rules.RESPAWN
+            v.respawnT = respawnTime
             v.deaths++
             if (mode == Rules.MODE_LAST) v.lives--
             v.streak = 0

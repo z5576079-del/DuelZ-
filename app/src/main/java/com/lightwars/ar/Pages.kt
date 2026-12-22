@@ -187,10 +187,10 @@ class Pages(private val v: GameView) {
         var y = 86f
         val lines = listOf(
             "Satu orang membuat room, yang lain masuk lewat Cari room di Wi-Fi atau hotspot yang sama.",
-            "Jempol kiri berjalan. Geser sisi kanan untuk menoleh, tahan tombol Tembak untuk menembak.",
-            "Senjata: Prisma seimbang, Sebar untuk jarak dekat, Tombak untuk jarak jauh.",
-            "Tembok menelan sinar. Cermin memantulkannya, sampai tiga kali.",
-            "Menang dengan mencapai target skor, atau jadi yang terakhir bertahan."
+            "Medan kamera: bidik tubuh teman, tahan Tembak. Kena kepala lebih sakit.",
+            "Lebih dari 2 pemain: pakai baju sewarna dengan sinarmu agar dikenali.",
+            "Main di ruang yang lapang dan terang. Perhatikan langkahmu, jangan berlari.",
+            "Medan arena 3D: jalan dengan stik, cermin memantulkan sinar."
         )
         for (l in lines) {
             ui.fill(c, 30f, y - 8f, 6f, 6f, Theme.ink)
@@ -316,25 +316,32 @@ class Pages(private val v: GameView) {
         val taken = s.roster.values.filter { it.id != s.myId }.map { it.color }.toSet()
         swatches(c, "lobby.color:", x1, 292f, colW, mine?.color ?: 0, taken)
 
-        // ---- kolom arena
+        // ---- kolom medan perang
         val map = s.map
         val ph = minOf(colW * map.h / map.w, 134f)
         val pw = ph * map.w / map.h
-        preview.drawMap(c, map, x2 + (colW - pw) / 2f, 54f, pw, ph)
-        val ny = 54f + ph + 8f
-        if (isHost) {
-            ui.button(c, "lobby.map-", x2, ny, 36f, 30f, "<", size = 15f)
-            ui.button(c, "lobby.map+", x2 + colW - 36f, ny, 36f, 30f, ">", size = 15f)
+        if (s.medium == 1) {
+            preview.drawMap(c, map, x2 + (colW - pw) / 2f, 54f, pw, ph)
+            if (isHost) {
+                ui.button(c, "lobby.map-", x2 + 6f, 60f, 30f, 28f, "<", size = 14f)
+                ui.button(c, "lobby.map+", x2 + colW - 39f, 60f, 30f, 28f, ">", size = 14f)
+            }
+            val label = "Peta " + map.name
+            val lw = ui.measure(label, 13f, Theme.display) + 18f
+            ui.fill(c, x2 + (colW - lw) / 2f, 54f + ph - 24f, lw, 20f, Theme.white)
+            ui.text(c, label, x2 + colW / 2f, 54f + ph - 9f, 13f, Theme.ink, Theme.display, Paint.Align.CENTER)
+        } else {
+            cameraArt(c, x2, 54f, colW, 134f)
         }
-        ui.text(c, "Peta " + map.name, x2 + colW / 2f, ny + 21f, 16f, Theme.ink, Theme.display, Paint.Align.CENTER)
-
+        val ny = 196f
         val opts = listOf(
+            "lobby.medium" to (if (s.medium == 0) "Medan: kamera" else "Medan: arena 3D"),
             "lobby.mode" to arrayOf("Mode: semua lawan", "Mode: tim", "Mode: bertahan terakhir")[s.mode.coerceIn(0, 2)],
             "lobby.limit" to (if (s.mode == Rules.MODE_LAST) "Nyawa: ${s.limit}" else "Target skor: ${s.limit}"),
-            "lobby.pickups" to (if (s.pickupsOn) "Item: nyala" else "Item: mati")
+            "lobby.pickups" to (if (s.medium == 0) (if (s.pickupsOn) "Perisai: boleh" else "Perisai: dilarang") else (if (s.pickupsOn) "Item: nyala" else "Item: mati"))
         )
         for ((i, o) in opts.withIndex()) {
-            val y = ny + 38f + i * 36f
+            val y = ny + i * 36f
             if (isHost) {
                 ui.button(c, o.first, x2, y, colW, 28f, o.second, size = 12f)
             } else {
@@ -378,6 +385,23 @@ class Pages(private val v: GameView) {
             ui.button(c, "lobby.ready", x3, by, colW - 3f, 42f, if (ready) "Batal siap" else "Saya siap", if (ready) Ui.SECONDARY else Ui.PRIMARY, true, Theme.spectrum[2], 16f)
             if (ready) ui.text(c, "Menunggu host memulai.", x3 + colW / 2f, by + 58f, 10f, Theme.inkSoft, Theme.body, Paint.Align.CENTER)
         }
+    }
+
+    /** Ilustrasi medan kamera: bidik mengunci tubuh teman. */
+    private fun cameraArt(c: Canvas, x: Float, y: Float, w: Float, h: Float) {
+        ui.fill(c, x, y, w, h, Theme.white)
+        val cx = x + w / 2f + sin(v.time * 1.3f) * 16f
+        ui.circle(c, cx, y + 36f, 15f, Theme.ink)
+        ui.poly(c, floatArrayOf(cx - 30f, y + 58f, cx + 30f, y + 58f, cx + 22f, y + 108f, cx - 22f, y + 108f), color(v.session.me?.color ?: 0))
+        val mx = x + w / 2f
+        val my = y + 74f
+        ui.circle(c, mx, my, 17f, Theme.ink, false, 2f)
+        ui.line(c, mx - 28f, my, mx - 9f, my, Theme.ink, 2.5f)
+        ui.line(c, mx + 9f, my, mx + 28f, my, Theme.ink, 2.5f)
+        ui.line(c, mx, my - 28f, mx, my - 9f, Theme.ink, 2.5f)
+        ui.line(c, mx, my + 9f, mx, my + 28f, Theme.ink, 2.5f)
+        ui.text(c, "Bidik temanmu lewat kamera", mx, y + h - 8f, 11f, Theme.inkSoft, Theme.body, Paint.Align.CENTER)
+        ui.stroke(c, x, y, w, h, Theme.ink, 2f)
     }
 
     // ---------------------------------------------------------------- hasil
