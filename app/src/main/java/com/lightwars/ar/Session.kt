@@ -313,6 +313,7 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         for (p in roster.values) p.slot = i++
         host?.broadcast("START|$mapIdx|$mode|$limitIdx|${if (pickupsOn) 1 else 0}")
         beginMatch()
+        sim?.let { host?.broadcast(it.snapshot()) }
     }
 
     private fun beginMatch() {
@@ -326,6 +327,10 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
             s.addPlayer(p)
         }
         sim = s
+        inMx = 0f
+        inMy = 0f
+        inFire = false
+        inAim = me?.aim ?: 0f
         beams.clear()
         rings.clear()
         floats.clear()
@@ -614,7 +619,10 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
                 pickupsOn = f[4] == "1"
                 beginMatch()
             }
-            line.startsWith("SNAP ") -> sim?.applySnapshot(line)
+            line.startsWith("SNAP ") -> {
+                sim?.applySnapshot(line)
+                if (screen == Screen.COUNTDOWN) me?.let { inAim = it.tAngle }
+            }
             line.startsWith("E ") -> handleEvent(line.substring(2))
             line.startsWith("END|") -> {
                 val rows = ArrayList<ResultRow>()
