@@ -39,7 +39,7 @@ class Detector {
             val ih = if (rotation % 180 == 0) h else w
             c.process(image)
                 .addOnSuccessListener {
-                    if (++frames == 1 || frames == 20) Log.i("DuelZ", "deteksi jalan, bingkai $frames ukuran ${iw}x$ih")
+                    if (++frames == 1 || frames == 5 || frames % 20 == 0) Log.i("DuelZ", "deteksi jalan, bingkai $frames ukuran ${iw}x$ih")
                     read(it, iw, ih)
                 }
                 .addOnFailureListener { Log.w("DuelZ", "deteksi gagal", it) }
