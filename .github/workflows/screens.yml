@@ -31,9 +31,10 @@ jobs:
           script: bash tools/shots.sh
       - name: Cetak gambar ke log
         run: |
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
           for f in shots/*.png; do
             n=$(basename "$f" .png)
-            convert "$f" -resize 960x960 -quality 62 "shots/$n.jpg"
+            ffmpeg -loglevel error -y -i "$f" -vf scale=960:-2 -q:v 6 "shots/$n.jpg"
             echo "SHOT-BEGIN $n"
             base64 -w 4000 "shots/$n.jpg"
             echo "SHOT-END $n"
