@@ -15,7 +15,7 @@ import kotlin.random.Random
 
 /** Efek suara disintesis di kode (tanpa berkas aset), lalu dimainkan lewat SoundPool. */
 class Sfx(private val ctx: Context, private val store: Store) {
-    enum class S { ZAP, HIT, KILL, PICK, TICK, GO, WIN, LOSE, TAP, BACK, READY, SHIELD }
+    enum class S { ZAP, HIT, KILL, PICK, TICK, GO, WIN, LOSE, TAP, BACK, READY, SHIELD, PISTOL, AUTO, BOOMSTICK, SNIPE, BOOM, RELOAD, EMPTY }
 
     private val pool: SoundPool
     private val ids = HashMap<S, Int>()
@@ -43,6 +43,13 @@ class Sfx(private val ctx: Context, private val store: Store) {
             make(S.BACK, sweep(420f, 420f, 0.04f, 0.35f, 40f))
             make(S.READY, seq(sweep(520f, 520f, 0.05f, 0.4f, 12f), sweep(780f, 780f, 0.08f, 0.4f, 10f)))
             make(S.SHIELD, mix(sweep(300f, 1200f, 0.18f, 0.4f, 8f), noise(0.18f, 0.2f, 10f)))
+            make(S.PISTOL, mix(noise(0.12f, 0.6f, 22f), sweep(320f, 90f, 0.12f, 0.6f, 14f)))
+            make(S.AUTO, mix(noise(0.08f, 0.55f, 20f), sweep(240f, 100f, 0.08f, 0.45f, 14f)))
+            make(S.BOOMSTICK, mix(noise(0.3f, 0.8f, 12f), sweep(150f, 50f, 0.3f, 0.6f, 9f)))
+            make(S.SNIPE, seq(mix(noise(0.1f, 0.8f, 14f), sweep(500f, 80f, 0.1f, 0.7f, 8f)), noise(0.35f, 0.2f, 7f)))
+            make(S.BOOM, mix(noise(0.6f, 0.9f, 7f), sweep(100f, 35f, 0.6f, 0.8f, 5f)))
+            make(S.RELOAD, seq(noise(0.04f, 0.5f, 30f), ShortArray(rate / 8), noise(0.05f, 0.6f, 25f)))
+            make(S.EMPTY, sweep(1800f, 1800f, 0.025f, 0.3f, 30f))
         } catch (e: Exception) {
             // tanpa suara kalau gagal
         }
@@ -110,6 +117,17 @@ class Sfx(private val ctx: Context, private val store: Store) {
         val id = ids[s] ?: return
         if (!loaded.contains(id)) return
         pool.play(id, volume, volume, 1, 0, 1f)
+    }
+
+    fun shot(cat: Int, volume: Float = 0.8f) {
+        val s = when (cat) {
+            SMG, RIFLE -> S.AUTO
+            SHOTGUN -> S.BOOMSTICK
+            SNIPER -> S.SNIPE
+            HEAVY -> S.BOOM
+            else -> S.PISTOL
+        }
+        play(s, volume)
     }
 
     @Suppress("DEPRECATION")

@@ -15,8 +15,8 @@ android {
         applicationId = "com.lightwars.ar"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "4.0"
+        versionCode = 5
+        versionName = "5.0"
     }
 
     buildTypes {
@@ -35,5 +35,4 @@ android {
 }
 
 dependencies {
-    implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
 }

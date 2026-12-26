@@ -1,21 +1,21 @@
 package com.lightwars.ar
 
+import android.Manifest
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.Manifest
-import android.content.pm.PackageManager
 
 class MainActivity : Activity() {
-    private lateinit var store: Store
     private lateinit var sfx: Sfx
     private lateinit var session: Session
     private lateinit var view: GameView
     private lateinit var feed: CameraFeed
+    private lateinit var aim: AimSensor
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,10 +24,11 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = AudioManager.STREAM_MUSIC
 
-        store = Store(applicationContext)
+        val store = Store(applicationContext)
         if (store.name.isBlank()) store.name = "Pemain" + (100..999).random()
         sfx = Sfx(applicationContext, store)
-        session = Session(applicationContext, store, sfx)
+        aim = AimSensor(applicationContext)
+        session = Session(applicationContext, store, sfx, aim)
         view = GameView(this, store, sfx, session)
         feed = CameraFeed(this)
         feed.visibility = View.GONE
@@ -46,17 +47,22 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
         if (results.isNotEmpty() && results[0] == PackageManager.PERMISSION_GRANTED) feed.restart()
-        else session.say("Tanpa izin kamera, medan Kamera tidak bisa dipakai.")
+        else session.say("Tanpa izin kamera, latar perang gelap")
     }
 
     override fun onPause() {
         feed.stop()
+        aim.stop()
+        session.setTrigger(false)
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
-        if (feed.visibility == View.VISIBLE) feed.restart()
+        if (feed.visibility == View.VISIBLE) {
+            feed.restart()
+            aim.start()
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -80,8 +86,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        session.shutdown()
-        feed.close()
+        session.leave(true)
+        feed.stop()
+        aim.stop()
         sfx.release()
         super.onDestroy()
     }

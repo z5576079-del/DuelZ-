@@ -2,121 +2,101 @@ package com.lightwars.ar
 
 import android.content.Context
 import java.util.concurrent.ConcurrentLinkedQueue
-import kotlin.random.Random
+import kotlin.math.abs
+import kotlin.math.hypot
 
-enum class Screen { HOME, BROWSE, LOBBY, COUNTDOWN, MATCH, RESULT }
+enum class Screen { HOME, BROWSE, LOBBY, MARK, COUNTDOWN, MATCH, RESULT }
 
-class ChatLine(val who: String, val color: Int, val text: String) {
-    var age = 0f
-}
+/** Arah seorang lawan menurut sensor HP ini. */
+class Mark(val yaw: Float, val pitch: Float)
+class Feed(val killer: String, val victim: String, val color: Int, val head: Boolean) { var age = 0f }
+class Card(val title: String, val name: String, val color: Int) { var age = 0f }
+class Nade(val target: Int) { var t = 0f }
+class Row(val id: Int, val name: String, val color: Int, val kills: Int, val deaths: Int, val team: Int)
 
-class FeedLine(val text: String, val color: Int) {
-    var age = 0f
-}
-
-class Ring(val x: Float, val y: Float, val color: Int) {
-    var age = 0f
-}
-
-class FloatText(val x: Float, val y: Float, val text: String, val color: Int) {
-    var age = 0f
-}
-
-class ResultRow(
-    val id: Int, val name: String, val color: Int,
-    val score: Int, val deaths: Int, val streak: Int, val team: Int, val lives: Int
-)
-
-class ResultData(val rows: List<ResultRow>, val winLabel: String, val iWon: Boolean, val mvpId: Int)
-
-/** Alur lobby, jaringan, dan match. Tidak menggambar apa pun; GameView hanya membaca state di sini. */
-class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
-    companion object {
-        val QUICK = listOf("Siap?", "Ayo mulai", "Tunggu dulu", "GG", "Mantap", "Sini kalau berani")
-        val LIMITS = intArrayOf(5, 10, 15)
-        val LIVES = intArrayOf(1, 3, 5)
-        const val STEP = 1f / 60f
-        const val RELOAD = 1.4f
-        const val SHIELD_WAIT = 20f
-    }
-
+/**
+ * Lobi, jaringan, dan aturan match. Host menghitung HP dan skor. Kena atau tidaknya ditentukan
+ * HP penembak dari arah sensor terhadap posisi lawan yang sudah ditandai.
+ */
+class Session(private val context: Context, val store: Store, val sfx: Sfx, val aim: AimSensor) {
     var screen = Screen.HOME
-    var role = 0 // 0 tidak ada, 1 host, 2 klien
+    var role = 0 // 1 host, 2 tamu
     private val inbox = ConcurrentLinkedQueue<NetMsg>()
     private var host: NetHost? = null
     private var client: NetClient? = null
-    val browse = Discovery(ctx)
+    val browse = Discovery(context)
     private var beacon: Discovery? = null
 
     var myId = 0
     val roster = LinkedHashMap<Int, Player>()
-    var mapIdx = 0
-    var mode = Rules.MODE_FFA
-    var limitIdx = 0
-    var pickupsOn = true
-    var roomName = ""
+    var mode = Rules.FFA
+    var durIdx = 1
+    var code = ""
     var hostIp = ""
-    var roomCode = ""
-    var medium = 0 // 0 kamera, 1 arena 3D
-    var ammo = 0
-    var reloadT = 0f
-    var shieldCd = 0f
-    private var shotCd = 0f
-    var kick = 0f
-    var hurtAngle = 0f
-    var hurtT = 0f
-    var hitMark = 0f
-
-    var sim: Sim? = null
-    val chat = ArrayList<ChatLine>()
-    val feed = ArrayList<FeedLine>()
-    val beams = ArrayList<BeamFx>()
-    val rings = ArrayList<Ring>()
-    val floats = ArrayList<FloatText>()
-    val flash = HashMap<Int, Float>()
-    var shake = 0f
-    var countdown = 0f
-    private var lastTick = 99
-    var notice = ""
-    var noticeAge = 99f
-    var result: ResultData? = null
-    var newAch: List<Achievement> = emptyList()
     var connecting = false
 
-    // input pemain lokal (diisi GameView)
-    var inMx = 0f
-    var inMy = 0f
-    var inAim = 0f
-    var inFire = false
+    val marks = HashMap<Int, Mark>()
+    var markTarget = -1
+    var remarking = false
 
-    private var acc = 0f
-    private var snapCount = 0
+    var timeLeft = 0f
+    var countdown = 0f
+    private var lastTick = 0
+
+    var slotIdx = 0
+    val ammo = intArrayOf(0, 0)
+    var reloadT = 0f
+    private var shotCd = 0f
+    var scoped = false
+    private var trigger = false
+    private var triggerUsed = false
+    var kick = 0f
+    var hitT = 0f
+    var headHit = false
+    var hurtT = 0f
+    var hurtBy = -1
+    var nadeCd = 0f
+    var shieldCd = 0f
+    var nadeWarn = 0f
+    var nade: Nade? = null
+    var pickup: Mark? = null
+    private var pickupT = 12f
+
+    val feed = ArrayList<Feed>()
+    var card: Card? = null
+    var rows: List<Row> = emptyList()
+    var winTitle = ""
+    var earned = 0
+
+    var notice = ""
+    var noticeAge = 99f
+
+    private var clock = 0f
     private var sendT = 0f
     private var beaconT = 0f
     private var pingT = 0f
 
     val me: Player? get() = roster[myId]
-    val limit: Int get() = if (mode == Rules.MODE_LAST) LIVES[limitIdx] else LIMITS[limitIdx]
-    val map: MapDef get() = Maps.all[mapIdx]
+    val duration: Int get() = Rules.DURATIONS[durIdx]
+    val gunIndex: Int get() = if (slotIdx == 0) store.primary else store.secondary
+    val gun: Gun get() = Guns.of(gunIndex)
 
-    // ---------------------------------------------------------------- navigasi
+    fun team(p: Player) = if (mode == Rules.TEAM) p.slot % 2 else p.id
+    fun foes(): List<Player> {
+        val self = me ?: return emptyList()
+        return roster.values.filter { it !== self && team(it) != team(self) }
+    }
 
-    fun say(text: String) {
-        notice = text
+    fun teamKills(t: Int) = roster.values.filter { team(it) == t }.sumOf { it.kills }
+
+    fun say(s: String) {
+        notice = s
         noticeAge = 0f
     }
 
-    private fun clean(s: String): String {
-        val t = s.replace(Regex("[|;,\\n\\r]"), "_").trim().take(12)
-        return if (t.isEmpty()) "Pemain" else t
-    }
+    private fun clean(s: String) = s.replace(Regex("[|;,\\n\\r]"), "_").trim().take(12).ifEmpty { "Pemain" }
 
-    private fun freshPlayer(id: Int, name: String, color: Int): Player {
-        val p = Player(id)
-        p.name = clean(name)
-        p.color = color
-        return p
-    }
+    // ------------------------------------------------------------ room
 
     fun openBrowse() {
         browse.listen()
@@ -127,36 +107,41 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         leave(false)
         role = 1
         myId = 0
-        roomName = clean(store.name) + " punya room"
         hostIp = NetUtil.localIp()
-        roomCode = (1..4).map { "ABCDEFGHJKLMNPQRSTUVWXYZ".random() }.joinToString("")
+        code = (1..4).map { "ABCDEFGHJKLMNPQRSTUVWXYZ".random() }.joinToString("")
         val h = NetHost(inbox)
         host = h
-        h.start { err ->
-            inbox.add(NetMsg(0, "#ERROR $err"))
-        }
-        roster.clear()
-        roster[0] = freshPlayer(0, store.name, store.color)
-        roster[0]?.weapon = store.weapon
-        val b = Discovery(ctx)
-        b.startBeacon()
-        beacon = b
+        h.start { inbox.add(NetMsg(0, "#ERROR $it")) }
+        val p = Player(0)
+        p.name = clean(store.name)
+        p.color = store.color
+        p.gun = store.primary
+        roster[0] = p
+        beacon = Discovery(context).also { it.startBeacon() }
         screen = Screen.LOBBY
-        sfx.play(Sfx.S.TAP)
+        sendLobby()
     }
 
-    fun joinRoom(ip: String) {
+    fun join(ip: String) {
         leave(false)
         role = 2
         connecting = true
         hostIp = ip
         store.lastIp = ip
-        val c = NetClient(inbox)
-        client = c
-        c.connect(ip)
+        client = NetClient(inbox).also { it.connect(ip) }
     }
 
-    /** Keluar dari room dan kembali ke beranda (atau ke daftar room). */
+    fun joinByCode(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        if (t.contains('.')) {
+            join(t)
+            return
+        }
+        val r = browse.live().firstOrNull { it.code.equals(t, true) }
+        if (r != null) join(r.ip) else say("Kode ${t.uppercase()} tidak ditemukan di Wi-Fi ini.")
+    }
+
     fun leave(goHome: Boolean = true) {
         host?.stop()
         host = null
@@ -167,251 +152,81 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         inbox.clear()
         role = 0
         connecting = false
-        sim = null
         roster.clear()
-        chat.clear()
-        feed.clear()
-        beams.clear()
-        rings.clear()
-        floats.clear()
-        result = null
+        resetMatch()
         if (goHome) {
             browse.stop()
             screen = Screen.HOME
         }
     }
 
-    fun shutdown() {
-        leave(true)
-    }
-
-    // ---------------------------------------------------------------- aksi lobi
-
     fun toggleReady() {
         val m = me ?: return
-        if (role == 1) return
         m.ready = !m.ready
-        client?.send("READY|" + (if (m.ready) 1 else 0))
+        if (role == 2) client?.send("READY|${if (m.ready) 1 else 0}")
         sfx.play(Sfx.S.READY)
     }
 
     fun pickColor(c: Int) {
-        val m = me ?: return
-        if (roster.values.any { it !== m && it.color == c }) return
+        if (roster.values.any { it.id != myId && it.color == c }) return
         store.color = c
         if (role == 1) {
-            m.color = c
+            me?.color = c
             sendLobby()
-        } else {
-            client?.send("COLOR|$c")
-        }
-        sfx.play(Sfx.S.TAP)
-    }
-
-    fun pickWeapon(w: Int) {
-        val m = me ?: return
-        store.weapon = w
-        if (role == 1) {
-            m.weapon = w
-            sendLobby()
-        } else {
-            client?.send("WEAPON|$w")
-        }
-        sfx.play(Sfx.S.READY)
-    }
-
-    /** Gabung pakai kode 4 huruf atau alamat IP. */
-    fun joinByCode(text: String) {
-        val t = text.trim()
-        if (t.isEmpty()) return
-        if (t.contains('.')) {
-            joinRoom(t)
-            return
-        }
-        val r = browse.live().firstOrNull { it.code.equals(t, true) }
-        if (r != null) joinRoom(r.ip) else say("Kode " + t.uppercase() + " tidak ditemukan di jaringan ini.")
-    }
-
-    fun cycleMap(d: Int) {
-        if (role != 1) return
-        mapIdx = (mapIdx + d + Maps.all.size) % Maps.all.size
-        sendLobby()
-        sfx.play(Sfx.S.TAP)
+        } else client?.send("COLOR|$c")
     }
 
     fun toggleMode() {
         if (role != 1) return
-        mode = (mode + 1) % 3
+        mode = 1 - mode
         sendLobby()
-        sfx.play(Sfx.S.TAP)
     }
 
-    fun cycleLimit() {
+    fun cycleDuration() {
         if (role != 1) return
-        limitIdx = (limitIdx + 1) % LIMITS.size
+        durIdx = (durIdx + 1) % Rules.DURATIONS.size
         sendLobby()
-        sfx.play(Sfx.S.TAP)
     }
 
-    fun toggleMedium() {
-        if (role != 1) return
-        medium = 1 - medium
-        sendLobby()
-        sfx.play(Sfx.S.TAP)
+    fun loadoutChanged() {
+        me?.gun = store.primary
+        if (role == 1) sendLobby() else client?.send("LOAD|${store.primary}")
     }
 
-    // ---------------------------------------------------------------- senjata mode kamera
-
-    /** Pemain yang sedang dilihat kamera: lawan satu-satunya, atau lawan yang warnanya cocok dengan baju. */
-    fun identify(t: Target): Player? {
-        val s = sim ?: return null
-        val self = s.players[myId] ?: return null
-        val foes = s.players.values.filter { it !== self && it.connected && s.team(it) != s.team(self) }
-        if (foes.size <= 1) return foes.firstOrNull()
-        if (t.sat < 0.25f) return null
-        var best: Player? = null
-        var bestD = 40f
-        val hsv = FloatArray(3)
-        for (p in s.players.values) {
-            if (p === self || !p.connected) continue
-            android.graphics.Color.colorToHSV(Theme.spectrum[p.color.coerceIn(0, Theme.spectrum.size - 1)], hsv)
-            var diff = kotlin.math.abs(hsv[0] - t.hue)
-            if (diff > 180f) diff = 360f - diff
-            if (diff < bestD) {
-                bestD = diff
-                best = p
-            }
-        }
-        return if (best != null && s.team(best) != s.team(self)) best else null
-    }
-
-    fun reload() {
-        val p = me ?: return
-        if (reloadT > 0f || ammo >= Weapons.of(p.weapon).mag) return
-        reloadT = RELOAD
-        sfx.play(Sfx.S.BACK)
-    }
-
-    /** Dipanggil tiap frame selama tombol tembak ditahan di mode kamera. */
-    fun pullTrigger(t: Target?) {
-        val s = sim ?: return
-        val p = s.players[myId] ?: return
-        if (screen != Screen.MATCH || !p.alive || shotCd > 0f || reloadT > 0f) return
-        if (ammo <= 0) {
-            reload()
-            return
-        }
-        val wp = Weapons.of(p.weapon)
-        shotCd = wp.cd
-        ammo--
-        kick = 1f
-        sfx.play(Sfx.S.ZAP, 0.7f)
-        sfx.buzz(20)
-        var target = -1
-        var part = 0
-        if (t != null) {
-            val who = identify(t)
-            val zone = t.hitAtCenter(wp.camTol)
-            if (who != null && zone > 0) {
-                target = who.id
-                // senjata Sebar lemah untuk target jauh
-                part = if (p.weapon == 1 && (t.right - t.left) < t.iw * 0.14f) 3 else zone
-            }
-        }
-        if (role == 1) s.cameraShot(p, target, part) else client?.send("CAM|$target|$part")
-        if (ammo == 0) reload()
-    }
-
-    fun useShield() {
-        val s = sim ?: return
-        val p = s.players[myId] ?: return
-        if (!pickupsOn || shieldCd > 0f || !p.alive) return
-        shieldCd = SHIELD_WAIT
-        if (role == 1) s.raiseShield(p) else client?.send("SHIELD")
-        sfx.play(Sfx.S.SHIELD)
-    }
-
-    fun togglePickups() {
-        if (role != 1) return
-        pickupsOn = !pickupsOn
-        sendLobby()
-        sfx.play(Sfx.S.TAP)
-    }
-
-    fun canStart(): Boolean {
-        if (role != 1 || roster.size < 2) return false
-        for (p in roster.values) if (p.id != 0 && !p.ready) return false
-        if (mode == Rules.MODE_TEAM && roster.size < 2) return false
-        return true
-    }
-
-    fun startReason(): String {
-        if (role != 1) return ""
-        if (roster.size < 2) return "Butuh minimal 2 pemain."
-        val waiting = roster.values.filter { it.id != 0 && !it.ready }
-        if (waiting.isNotEmpty()) return "Menunggu " + waiting.joinToString(", ") { it.name } + " siap."
-        return ""
-    }
-
-    fun quick(i: Int) {
-        val text = QUICK[i]
-        if (role == 1) {
-            addChat(myId, text)
-            host?.broadcast("CHAT|0|$text")
-        } else {
-            client?.send("CHAT|$text")
-        }
-        sfx.play(Sfx.S.TAP)
-    }
-
-    private fun addChat(id: Int, text: String) {
-        val p = roster[id] ?: return
-        chat.add(ChatLine(p.name, p.color, text))
-        while (chat.size > 6) chat.removeAt(0)
-    }
-
-    // ---------------------------------------------------------------- kirim lobi
-
-    private fun lobbyLine(): String {
-        val sb = StringBuilder("LOBBY|$mapIdx|$mode|$limitIdx|${if (pickupsOn) 1 else 0}|$roomName|")
-        var first = true
-        for (p in roster.values) {
-            if (!first) sb.append(';')
-            first = false
-            sb.append(p.id).append(',').append(p.name).append(',').append(p.color).append(',')
-                .append(if (p.ready) 1 else 0).append(',').append(p.ping).append(',').append(p.weapon)
-        }
-        return sb.append('|').append(roomCode).append('|').append(medium).toString()
+    fun startReason(): String = when {
+        roster.size < 2 -> "Butuh minimal 2 pemain"
+        mode == Rules.FFA && roster.size > 4 -> "Lebih dari 4 pemain: ganti ke mode tim"
+        roster.values.any { it.id != 0 && !it.ready } -> "Menunggu semua siap"
+        else -> ""
     }
 
     private fun sendLobby() {
-        var i = 0
-        for (p in roster.values) p.slot = i++
-        host?.broadcast(lobbyLine())
+        if (role != 1) return
+        if (screen == Screen.LOBBY) {
+            var i = 0
+            for (p in roster.values) p.slot = i++
+        }
+        val list = roster.values.joinToString(";") {
+            "${it.id},${it.name},${it.color},${if (it.ready) 1 else 0},${it.ping},${it.gun},${if (it.marked) 1 else 0},${it.slot}"
+        }
+        host?.broadcast("LOBBY|$mode|$durIdx|$code|$list")
         updateBeacon()
     }
 
     private fun updateBeacon() {
-        beacon?.setBeacon(
-            "DUELZ1|$roomName|${roster.size}|$MAX_PLAYERS|${map.name}|${if (screen == Screen.LOBBY) 0 else 1}|$roomCode"
-        )
+        val label = if (mode == Rules.TEAM) "tim" else "semua lawan"
+        val busy = if (screen == Screen.LOBBY) 0 else 1
+        beacon?.setBeacon("DUELZ1|${clean(store.name)}|${roster.size}|$MAX_PLAYERS|$label|$busy|$code")
     }
 
-    private fun applyLobby(line: String) {
-        val f = line.split('|')
-        if (f.size < 9) return
-        roomCode = f[7]
-        medium = f[8].toInt()
-        mapIdx = f[1].toInt().coerceIn(0, Maps.all.size - 1)
-        mode = f[2].toInt()
-        limitIdx = f[3].toInt().coerceIn(0, LIMITS.size - 1)
-        pickupsOn = f[4] == "1"
-        roomName = f[5]
+    private fun applyLobby(f: List<String>) {
+        mode = f[1].toInt()
+        durIdx = f[2].toInt().coerceIn(0, Rules.DURATIONS.size - 1)
+        code = f[3]
         val seen = HashSet<Int>()
-        var slot = 0
-        for (rec in f[6].split(';')) {
+        for (rec in f[4].split(';')) {
             val a = rec.split(',')
-            if (a.size < 6) continue
+            if (a.size < 8) continue
             val id = a[0].toInt()
             seen.add(id)
             val p = roster.getOrPut(id) { Player(id) }
@@ -419,73 +234,382 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
             p.color = a[2].toInt()
             p.ready = a[3] == "1"
             p.ping = a[4].toInt()
-            p.weapon = a[5].toInt()
-            p.slot = slot++
+            p.gun = a[5].toInt()
+            p.marked = a[6] == "1"
+            p.slot = a[7].toInt()
         }
         roster.keys.retainAll(seen)
+        marks.keys.retainAll(seen)
     }
 
-    // ---------------------------------------------------------------- mulai match
+    // ------------------------------------------------------------ menandai lawan
 
-    fun startMatch() {
-        if (!canStart()) return
-        var i = 0
-        for (p in roster.values) p.slot = i++
-        host?.broadcast("START|$mapIdx|$mode|$limitIdx|${if (pickupsOn) 1 else 0}|$medium")
-        beginMatch()
-        sim?.let { host?.broadcast(it.snapshot()) }
-    }
-
-    private fun beginMatch() {
-        val s = Sim(map, mode, limit, pickupsOn && medium == 1)
-        // di dunia nyata pemain perlu waktu berjalan mencari posisi baru
-        if (medium == 0) s.respawnTime = 5f
-        ammo = Weapons.of(me?.weapon ?: 0).mag
-        reloadT = 0f
-        shieldCd = 0f
-        shotCd = 0f
-        for (p in roster.values) {
-            p.score = 0
-            p.deaths = 0
-            p.streak = 0
-            p.bestStreak = 0
-            p.connected = true
-            s.addPlayer(p)
-        }
-        sim = s
-        inMx = 0f
-        inMy = 0f
-        inFire = false
-        inAim = me?.aim ?: 0f
-        beams.clear()
-        rings.clear()
-        floats.clear()
+    private fun resetMatch() {
+        marks.clear()
+        markTarget = -1
+        remarking = false
         feed.clear()
-        result = null
-        countdown = 3.6f
-        lastTick = 99
-        acc = 0f
-        screen = Screen.COUNTDOWN
+        card = null
+        nade = null
+        pickup = null
+        trigger = false
+        scoped = false
+        hurtT = 0f
+        hitT = 0f
+        nadeWarn = 0f
+    }
+
+    fun startMarking() {
+        if (role != 1 || startReason().isNotEmpty()) return
+        for (p in roster.values) p.marked = false
+        sendLobby()
+        host?.broadcast("MARK")
+        beginMarking()
+    }
+
+    private fun beginMarking() {
+        resetMatch()
+        screen = Screen.MARK
+        markTarget = foes().firstOrNull()?.id ?: -1
         updateBeacon()
     }
 
-    private fun backToLobby() {
-        sim = null
-        for (p in roster.values) p.ready = false
-        screen = Screen.LOBBY
-        if (role == 1) sendLobby()
+    /** Simpan arah bidik sekarang sebagai posisi lawan yang diminta. */
+    fun markNow() {
+        if (markTarget < 0 || !aim.available) return
+        marks[markTarget] = Mark(aim.yaw, aim.pitch)
+        sfx.play(Sfx.S.PICK)
+        sfx.buzz(40)
+        if (remarking) {
+            remarking = false
+            markTarget = -1
+            say("Posisi diperbarui")
+            return
+        }
+        nextMark()
     }
 
-    fun rematch() {
+    private fun nextMark() {
+        markTarget = foes().firstOrNull { it.id !in marks }?.id ?: -1
+        if (markTarget != -1 || screen != Screen.MARK) return
+        me?.marked = true
         if (role == 1) {
-            host?.broadcast("BACK")
-            backToLobby()
+            sendLobby()
+            checkAllMarked()
+        } else client?.send("MARKED")
+    }
+
+    /** Lawan yang sedang ditandai keluar dari room. */
+    private fun dropTarget() {
+        if (markTarget < 0 || markTarget in roster) return
+        remarking = false
+        nextMark()
+    }
+
+    /** Saat match: tandai ulang lawan yang tandanya paling dekat dengan bidik. */
+    fun startRemark() {
+        if (screen != Screen.MATCH) return
+        if (remarking) {
+            remarking = false
+            markTarget = -1
+            return
+        }
+        val target = foes().minByOrNull { p -> marks[p.id]?.let { distance(it) } ?: 999f } ?: return
+        markTarget = target.id
+        remarking = true
+        scoped = false
+    }
+
+    private fun checkAllMarked() {
+        if (role != 1 || screen != Screen.MARK) return
+        if (roster.values.all { it.marked }) {
+            host?.broadcast("GO")
+            beginCountdown()
         }
     }
 
-    // ---------------------------------------------------------------- loop
+    private fun beginCountdown() {
+        for (p in roster.values) {
+            p.hp = Rules.HP
+            p.armor = 0
+            p.alive = true
+            p.kills = 0
+            p.deaths = 0
+            p.shieldT = 0f
+            p.nextShot = 0f
+            p.nextNade = 0f
+            p.nextShield = 0f
+        }
+        screen = Screen.COUNTDOWN
+        countdown = 3.5f
+        lastTick = 4
+        timeLeft = duration.toFloat()
+        slotIdx = 0
+        refill()
+        shotCd = 0f
+        nadeCd = 0f
+        shieldCd = 0f
+        pickupT = 12f
+    }
+
+    // ------------------------------------------------------------ senjata
+
+    private fun refill() {
+        ammo[0] = Guns.of(store.primary).mag
+        ammo[1] = Guns.of(store.secondary).mag
+        reloadT = 0f
+    }
+
+    fun distance(m: Mark): Float = hypot(AimSensor.wrap(m.yaw - aim.yaw), m.pitch - aim.pitch)
+
+    /** Lawan hidup yang berada dalam kerucut bidik, atau null. */
+    fun inCone(cone: Float): Player? {
+        var best: Player? = null
+        var bestD = cone
+        for (p in foes()) {
+            if (!p.alive) continue
+            val m = marks[p.id] ?: continue
+            // badan lebih tinggi daripada lebar
+            val d = hypot(AimSensor.wrap(m.yaw - aim.yaw), (m.pitch - aim.pitch) * 0.6f)
+            if (d <= bestD) {
+                bestD = d
+                best = p
+            }
+        }
+        return best
+    }
+
+    fun setTrigger(on: Boolean) {
+        trigger = on
+        if (!on) triggerUsed = false else shoot()
+    }
+
+    fun swap() {
+        slotIdx = 1 - slotIdx
+        reloadT = 0f
+        shotCd = 0.35f
+        scoped = false
+        sfx.play(Sfx.S.RELOAD, 0.6f)
+    }
+
+    fun reload() {
+        if (reloadT > 0f || ammo[slotIdx] >= gun.mag) return
+        reloadT = gun.reload
+        sfx.play(Sfx.S.RELOAD)
+    }
+
+    private fun shoot() {
+        val self = me ?: return
+        if (screen != Screen.MATCH || !self.alive || shotCd > 0f || reloadT > 0f || remarking) return
+        val g = gun
+        if (!g.auto && triggerUsed) return
+        triggerUsed = true
+        if (ammo[slotIdx] <= 0) {
+            sfx.play(Sfx.S.EMPTY)
+            reload()
+            return
+        }
+        ammo[slotIdx]--
+        shotCd = g.cd
+        kick = 1f
+        sfx.shot(g.cat)
+        sfx.buzz(if (g.auto) 12 else 30)
+
+        val box = pickup
+        if (box != null && distance(box) < 9f) {
+            pickup = null
+            sfx.play(Sfx.S.PICK)
+            say("Armor +${Rules.ARMOR}")
+            if (role == 1) self.armor = Rules.ARMOR else client?.send("PICK")
+        }
+
+        val t = inCone(if (scoped) g.cone * 0.75f else g.cone)
+        val m = t?.let { marks[it.id] }
+        // bidik sedikit di atas titik tanda dihitung kena kepala
+        val head = m != null && g.cat != SHOTGUN && g.cat != HEAVY &&
+            aim.pitch - m.pitch > 3.5f && abs(AimSensor.wrap(m.yaw - aim.yaw)) < 3f
+        val id = t?.id ?: -1
+        if (role == 1) hostShot(self, gunIndex, id, head) else client?.send("SHOT|$gunIndex|$id|${if (head) 1 else 0}")
+        if (ammo[slotIdx] == 0) reload()
+    }
+
+    fun throwNade() {
+        val self = me ?: return
+        if (screen != Screen.MATCH || !self.alive || nadeCd > 0f) return
+        nadeCd = Rules.NADE_CD
+        val target = inCone(Rules.NADE_CONE)?.id ?: -1
+        nade = Nade(target)
+        sfx.play(Sfx.S.TICK)
+        if (target >= 0) {
+            if (role == 1) warnNade(target) else client?.send("THROW|$target")
+        }
+    }
+
+    fun raiseShield() {
+        val self = me ?: return
+        if (screen != Screen.MATCH || !self.alive || shieldCd > 0f) return
+        shieldCd = Rules.SHIELD_CD
+        self.shieldT = Rules.SHIELD_TIME
+        sfx.play(Sfx.S.SHIELD)
+        if (role == 2) client?.send("SHIELD")
+    }
+
+    // ------------------------------------------------------------ aturan (host)
+
+    private fun warnNade(target: Int) {
+        if (target == myId) nadeWarn = Rules.NADE_FUSE else host?.sendTo(target, "WARN")
+    }
+
+    private fun hostShot(p: Player, g: Int, targetId: Int, head: Boolean) {
+        if (screen != Screen.MATCH || !p.alive) return
+        val gun = Guns.of(g)
+        if (clock < p.nextShot) return
+        p.nextShot = clock + gun.cd * 0.6f
+        if (p.id != myId) sfx.shot(gun.cat, 0.3f)
+        host?.broadcast("FIRE|${p.id}|${gun.cat}")
+        val v = roster[targetId] ?: return
+        damage(p, v, if (head) gun.dmg * 3 / 2 else gun.dmg, head)
+    }
+
+    private fun damage(by: Player, v: Player, amount: Int, head: Boolean) {
+        if (screen != Screen.MATCH || !v.alive || team(by) == team(v)) return
+        if (v.shieldT > 0f) {
+            event("BLOCK|${v.id}|${by.id}")
+            return
+        }
+        val soaked = minOf(v.armor, amount)
+        v.armor -= soaked
+        v.hp -= amount - soaked
+        event("HIT|${v.id}|${by.id}|$amount|${if (head) 1 else 0}")
+        if (v.hp <= 0) {
+            v.hp = 0
+            v.alive = false
+            v.respawnT = Rules.RESPAWN
+            v.deaths++
+            by.kills++
+            event("KILL|${by.id}|${v.id}|${if (head) 1 else 0}")
+        }
+        sendState()
+    }
+
+    private fun event(e: String) {
+        host?.broadcast("EV|$e")
+        handleEvent(e.split('|'))
+    }
+
+    private fun handleEvent(f: List<String>) {
+        when (f[0]) {
+            "HIT" -> {
+                val v = f[1].toInt()
+                val by = f[2].toInt()
+                if (v == myId) {
+                    hurtT = 0.6f
+                    hurtBy = by
+                    sfx.play(Sfx.S.HIT)
+                    sfx.buzz(70)
+                } else if (by == myId) {
+                    hitT = 0.3f
+                    headHit = f[4] == "1"
+                    sfx.play(Sfx.S.TICK, 0.8f)
+                }
+            }
+            "BLOCK" -> {
+                val v = f[1].toInt()
+                if (v == myId || f[2].toInt() == myId) {
+                    sfx.play(Sfx.S.SHIELD, 0.5f)
+                    say(if (v == myId) "Tamengmu menahan tembakan" else "Tembakanmu ditahan tameng")
+                }
+            }
+            "KILL" -> {
+                val k = roster[f[1].toInt()] ?: return
+                val v = roster[f[2].toInt()] ?: return
+                val head = f[3] == "1"
+                feed.add(Feed(k.name, v.name, Theme.player(k.color), head))
+                if (k.id == myId) {
+                    card = Card(if (head) "TEMBAKAN KEPALA" else "KAMU MENJATUHKAN", v.name, Theme.player(v.color))
+                    sfx.play(Sfx.S.KILL)
+                } else if (v.id == myId) {
+                    card = Card("DIJATUHKAN OLEH", k.name, Theme.player(k.color))
+                    nade = null
+                    sfx.play(Sfx.S.LOSE)
+                }
+            }
+        }
+    }
+
+    private fun sendState() {
+        val list = roster.values.joinToString(";") {
+            "${it.id},${it.hp},${it.armor},${if (it.alive) 1 else 0},${it.kills},${it.deaths},${it.respawnT}"
+        }
+        host?.broadcast("ST|$timeLeft|$list")
+    }
+
+    private fun applyState(f: List<String>) {
+        timeLeft = f[1].toFloat()
+        for (rec in f[2].split(';')) {
+            val a = rec.split(',')
+            if (a.size < 7) continue
+            val p = roster[a[0].toInt()] ?: continue
+            p.hp = a[1].toInt()
+            p.armor = a[2].toInt()
+            p.alive = a[3] == "1"
+            p.kills = a[4].toInt()
+            p.deaths = a[5].toInt()
+            p.respawnT = a[6].toFloat()
+        }
+    }
+
+    private fun finish() {
+        val list = roster.values.joinToString(";") { "${it.id},${it.name},${it.color},${it.kills},${it.deaths},${team(it)}" }
+        host?.broadcast("END|$list")
+        applyEnd(list)
+    }
+
+    private fun applyEnd(list: String) {
+        rows = list.split(';').map { it.split(',') }.filter { it.size >= 6 }
+            .map { Row(it[0].toInt(), it[1], it[2].toInt(), it[3].toInt(), it[4].toInt(), it[5].toInt()) }
+            .sortedWith(compareByDescending<Row> { it.kills }.thenBy { it.deaths })
+        val mine = rows.firstOrNull { it.id == myId }
+        val top = rows.firstOrNull()
+        var won = false
+        if (mode == Rules.TEAM) {
+            val a = rows.filter { it.team == 0 }.sumOf { it.kills }
+            val b = rows.filter { it.team == 1 }.sumOf { it.kills }
+            winTitle = if (a == b) "SERI" else if (a > b) "TIM A MENANG" else "TIM B MENANG"
+            won = a != b && mine?.team == (if (a > b) 0 else 1)
+        } else if (top != null) {
+            val tie = rows.size > 1 && rows[1].kills == top.kills && rows[1].deaths == top.deaths
+            winTitle = if (tie) "SERI" else "${top.name} JUARA"
+            won = !tie && top.id == myId
+        }
+        earned = if (mine != null) store.record(won, mine.kills, mine.deaths) else 0
+        screen = Screen.RESULT
+        trigger = false
+        scoped = false
+        card = null
+        sfx.play(if (won) Sfx.S.WIN else Sfx.S.LOSE)
+    }
+
+    fun backToLobby() {
+        if (role != 1) return
+        host?.broadcast("BACK")
+        toLobby()
+        sendLobby()
+    }
+
+    private fun toLobby() {
+        resetMatch()
+        for (p in roster.values) {
+            p.ready = false
+            p.marked = false
+        }
+        screen = Screen.LOBBY
+    }
+
+    // ------------------------------------------------------------ loop
 
     fun update(dt: Float) {
+        clock += dt
         while (true) {
             val m = inbox.poll() ?: break
             try {
@@ -496,38 +620,19 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
         }
 
         noticeAge += dt
-        kick = maxOf(0f, kick - dt * 5f)
-        shotCd = maxOf(0f, shotCd - dt)
-        shieldCd = maxOf(0f, shieldCd - dt)
-        if (reloadT > 0f) {
-            reloadT -= dt
-            if (reloadT <= 0f) {
-                reloadT = 0f
-                ammo = Weapons.of(me?.weapon ?: 0).mag
-                sfx.play(Sfx.S.READY, 0.6f)
-            }
-        }
-        // hidup lagi dengan magasin penuh
-        if (screen == Screen.MATCH && medium == 0 && me?.alive == false) {
-            ammo = Weapons.of(me?.weapon ?: 0).mag
-            reloadT = 0f
-        }
+        kick = maxOf(0f, kick - dt * 8f)
+        hitT = maxOf(0f, hitT - dt)
         hurtT = maxOf(0f, hurtT - dt)
-        hitMark = maxOf(0f, hitMark - dt)
-        for (c in chat) c.age += dt
-        for (c in feed) c.age += dt
-        feed.removeAll { it.age > 5f }
-        for (b in beams) b.life -= dt
-        beams.removeAll { it.life <= 0f }
-        for (r in rings) r.age += dt
-        rings.removeAll { it.age > 0.7f }
-        for (t in floats) t.age += dt
-        floats.removeAll { it.age > 1.1f }
-        for (k in flash.keys.toList()) {
-            val v = (flash[k] ?: 0f) - dt
-            if (v <= 0f) flash.remove(k) else flash[k] = v
+        nadeWarn = maxOf(0f, nadeWarn - dt)
+        shotCd = maxOf(0f, shotCd - dt)
+        nadeCd = maxOf(0f, nadeCd - dt)
+        shieldCd = maxOf(0f, shieldCd - dt)
+        for (x in feed) x.age += dt
+        feed.removeAll { it.age > 4f }
+        card?.let {
+            it.age += dt
+            if (it.age > 2.2f) card = null
         }
-        shake = maxOf(0f, shake - dt * 3f)
 
         if (role == 1) {
             beaconT -= dt
@@ -538,347 +643,210 @@ class Session(private val ctx: Context, val store: Store, val sfx: Sfx) {
             pingT -= dt
             if (pingT <= 0f) {
                 pingT = 2f
-                host?.broadcast("PING|" + System.currentTimeMillis())
+                host?.broadcast("PING|${System.currentTimeMillis()}")
             }
         }
 
-        when (screen) {
-            Screen.COUNTDOWN -> {
-                countdown -= dt
-                val n = kotlin.math.ceil(countdown).toInt()
-                if (n != lastTick && n in 1..3) {
-                    lastTick = n
-                    sfx.play(Sfx.S.TICK)
-                }
-                if (countdown <= 0f) {
-                    screen = Screen.MATCH
-                    sfx.play(Sfx.S.GO)
-                }
-                sim?.smooth(dt, myId, role == 1)
+        if (screen == Screen.COUNTDOWN) {
+            countdown -= dt
+            val n = kotlin.math.ceil(countdown).toInt()
+            if (n != lastTick && n in 1..3) {
+                lastTick = n
+                sfx.play(Sfx.S.TICK)
             }
-            Screen.MATCH -> playMatch(dt)
-            else -> {}
+            if (countdown <= 0f) {
+                screen = Screen.MATCH
+                sfx.play(Sfx.S.GO)
+            }
+        } else if (screen == Screen.MATCH) {
+            play(dt)
         }
     }
 
-    private fun playMatch(dt: Float) {
-        val s = sim ?: return
-        val m = me
-        if (m != null) {
-            m.mx = inMx
-            m.my = inMy
-            m.aim = inAim
-            m.firing = inFire
+    private fun play(dt: Float) {
+        val self = me ?: return
+        timeLeft = maxOf(0f, timeLeft - dt)
+        if (role == 2) self.shieldT = maxOf(0f, self.shieldT - dt)
+
+        if (reloadT > 0f) {
+            reloadT -= dt
+            if (reloadT <= 0f) {
+                reloadT = 0f
+                ammo[slotIdx] = gun.mag
+            }
         }
+        if (!self.alive) {
+            refill()
+            scoped = false
+        }
+        if (trigger) shoot()
+
+        nade?.let {
+            it.t += dt
+            if (it.t >= Rules.NADE_FUSE) {
+                nade = null
+                sfx.play(Sfx.S.BOOM)
+                if (it.target >= 0) {
+                    if (role == 1) roster[it.target]?.let { v -> damage(self, v, Rules.NADE_DMG, false) }
+                    else client?.send("NADE|${it.target}")
+                }
+            }
+        }
+
+        // kotak armor muncul di arah acak di sekitar pandangan
+        if (pickup == null) {
+            pickupT -= dt
+            if (pickupT <= 0f) {
+                pickupT = 18f
+                val side = if (Math.random() < 0.5) -1f else 1f
+                pickup = Mark(AimSensor.wrap(aim.yaw + side * (50f + (Math.random() * 90).toFloat())), -12f)
+            }
+        }
+
         if (role == 1) {
-            acc += dt
-            while (acc >= STEP) {
-                acc -= STEP
-                s.step(STEP)
-                for (e in s.events) {
-                    handleEvent(e)
-                    host?.broadcast("E $e")
-                }
-                s.events.clear()
-                snapCount++
-                if (snapCount % 3 == 0) host?.broadcast(s.snapshot())
-                if (s.over) {
-                    finishMatch(s)
-                    break
-                }
-            }
-        } else {
-            sendT -= dt
-            if (sendT <= 0f) {
-                sendT = 0.033f
-                client?.send("IN|${f2(inMx)}|${f2(inMy)}|${f2(inAim)}|${if (inFire) 1 else 0}")
-            }
-        }
-        s.smooth(dt, myId, role == 1)
-    }
-
-    private fun finishMatch(s: Sim) {
-        val rows = ArrayList<ResultRow>()
-        for (p in s.players.values) {
-            rows.add(ResultRow(p.id, p.name, p.color, p.score, p.deaths, p.bestStreak, s.team(p), if (p.connected) p.lives else 0))
-        }
-        val sb = StringBuilder("END|")
-        var first = true
-        for (r in rows) {
-            if (!first) sb.append(';')
-            first = false
-            sb.append(r.id).append(',').append(r.name).append(',').append(r.color).append(',')
-                .append(r.score).append(',').append(r.deaths).append(',').append(r.streak).append(',').append(r.team).append(',').append(r.lives)
-        }
-        host?.broadcast(sb.toString())
-        applyEnd(rows, s.mode)
-    }
-
-    private fun applyEnd(rows: List<ResultRow>, md: Int) {
-        var winLabel: String
-        var iWon: Boolean
-        val mine = rows.firstOrNull { it.id == myId }
-        if (md == Rules.MODE_TEAM) {
-            val a = rows.filter { it.team == 0 }.sumOf { it.score }
-            val b = rows.filter { it.team == 1 }.sumOf { it.score }
-            val winTeam = if (a >= b) 0 else 1
-            winLabel = if (winTeam == 0) "Tim A menang" else "Tim B menang"
-            iWon = mine != null && mine.team == winTeam
-        } else if (md == Rules.MODE_LAST) {
-            val top = rows.maxWithOrNull(compareBy<ResultRow> { it.lives }.thenBy { it.score })
-            winLabel = (top?.name ?: "") + " bertahan terakhir"
-            iWon = top != null && top.id == myId
-        } else {
-            val top = rows.maxWithOrNull(compareBy<ResultRow> { it.score }.thenBy { -it.deaths })
-            winLabel = (top?.name ?: "") + " menang"
-            iWon = top != null && top.id == myId
-        }
-        val mvp = rows.maxWithOrNull(compareBy<ResultRow> { it.score }.thenBy { -it.deaths })?.id ?: -1
-        result = ResultData(rows.sortedWith(compareByDescending<ResultRow> { it.score }.thenBy { it.deaths }), winLabel, iWon, mvp)
-        if (mine != null) newAch = store.recordMatch(iWon, mine.score, mine.deaths, mine.streak)
-        screen = Screen.RESULT
-        sfx.play(if (iWon) Sfx.S.WIN else Sfx.S.LOSE)
-        updateBeacon()
-    }
-
-    // ---------------------------------------------------------------- pesan: host menerima
-
-    private fun fromClient(m: NetMsg) {
-        val h = host ?: return
-        val line = m.line
-        when {
-            line == "#LEFT" -> {
-                val p = roster[m.from]
-                if (p != null) {
-                    roster.remove(m.from)
-                    if (screen == Screen.LOBBY) {
-                        say(p.name + " keluar.")
-                        sendLobby()
-                    } else {
-                        p.connected = false
-                        p.alive = false
-                        feed.add(FeedLine(p.name + " terputus", Theme.inkSoft))
-                        if (sim != null && roster.size < 2 && screen != Screen.RESULT) {
-                            val s = sim
-                            if (s != null) {
-                                s.over = true
-                                finishMatch(s)
-                            }
-                        }
+            for (p in roster.values) {
+                p.shieldT = maxOf(0f, p.shieldT - dt)
+                if (!p.alive) {
+                    p.respawnT -= dt
+                    if (p.respawnT <= 0f) {
+                        p.alive = true
+                        p.hp = Rules.HP
+                        p.armor = 0
+                        p.shieldT = 1.5f
                     }
                 }
             }
-            line.startsWith("#ERROR") -> {
-                say("Room gagal dibuka: " + line.removePrefix("#ERROR").trim())
-                leave(true)
+            sendT -= dt
+            if (sendT <= 0f) {
+                sendT = 0.1f
+                sendState()
             }
-            line.startsWith("JOIN|") -> {
-                val f = line.split('|')
-                if (f.size < 3) return
-                if (screen != Screen.LOBBY) {
-                    // klien akan memutus sendiri setelah menerima BUSY
-                    h.sendTo(m.from, "BUSY")
-                    return
+            if (timeLeft <= 0f) finish()
+        }
+    }
+
+    // ------------------------------------------------------------ pesan: host
+
+    private fun fromClient(m: NetMsg) {
+        val h = host ?: return
+        if (m.line.startsWith("#ERROR")) {
+            say("Room gagal dibuka: " + m.line.removePrefix("#ERROR").trim())
+            leave(true)
+            return
+        }
+        val f = m.line.split('|')
+        if (f[0] == "JOIN" && f.size >= 4) {
+            if (screen != Screen.LOBBY) {
+                h.sendTo(m.from, "BUSY")
+                return
+            }
+            var color = (f[2].toIntOrNull() ?: 0).coerceIn(0, Theme.players.size - 1)
+            while (roster.values.any { it.color == color }) color = (color + 1) % Theme.players.size
+            val p = Player(m.from)
+            p.name = clean(f[1])
+            p.color = color
+            p.gun = f[3].toIntOrNull() ?: 0
+            roster[m.from] = p
+            h.sendTo(m.from, "WELCOME|${m.from}")
+            sendLobby()
+            sfx.play(Sfx.S.PICK)
+            return
+        }
+        val p = roster[m.from] ?: return
+        when (f[0]) {
+            "#LEFT" -> {
+                roster.remove(p.id)
+                marks.remove(p.id)
+                say("${p.name} keluar")
+                sendLobby()
+                if (roster.size < 2 && screen == Screen.MATCH) finish()
+                else if (roster.size < 2 && (screen == Screen.MARK || screen == Screen.COUNTDOWN)) backToLobby()
+                else {
+                    dropTarget()
+                    checkAllMarked()
                 }
-                var col = f[2].toIntOrNull() ?: 0
-                col = col.coerceIn(0, Theme.spectrum.size - 1)
-                while (roster.values.any { it.color == col }) col = (col + 1) % Theme.spectrum.size
-                val p = freshPlayer(m.from, f[1], col)
-                roster[m.from] = p
-                h.sendTo(m.from, "WELCOME|${m.from}")
-                h.sendTo(m.from, "NEEDWEAPON")
-                sendLobby()
-                addChat(m.from, "bergabung")
-                h.broadcast("CHAT|${m.from}|bergabung")
-                sfx.play(Sfx.S.PICK)
             }
-            line.startsWith("READY|") -> {
-                val p = roster[m.from] ?: return
-                p.ready = line.endsWith("1")
+            "READY" -> {
+                p.ready = f.getOrNull(1) == "1"
                 sendLobby()
             }
-            line.startsWith("COLOR|") -> {
-                val p = roster[m.from] ?: return
-                val c = line.substringAfter('|').toIntOrNull() ?: return
-                if (c in Theme.spectrum.indices && roster.values.none { it !== p && it.color == c }) {
+            "COLOR" -> {
+                val c = f.getOrNull(1)?.toIntOrNull() ?: return
+                if (c in Theme.players.indices && roster.values.none { it !== p && it.color == c }) {
                     p.color = c
                     sendLobby()
                 }
             }
-            line.startsWith("WEAPON|") -> {
-                val p = roster[m.from] ?: return
-                val w = line.substringAfter('|').toIntOrNull() ?: return
-                p.weapon = w.coerceIn(0, Weapons.all.size - 1)
+            "LOAD" -> {
+                p.gun = f.getOrNull(1)?.toIntOrNull() ?: return
                 sendLobby()
             }
-            line.startsWith("CHAT|") -> {
-                val txt = line.substringAfter('|').take(24)
-                addChat(m.from, txt)
-                h.broadcast("CHAT|${m.from}|$txt")
-            }
-            line.startsWith("PONG|") -> {
-                val p = roster[m.from] ?: return
-                val t = line.substringAfter('|').toLongOrNull() ?: return
+            "PONG" -> {
+                val t = f.getOrNull(1)?.toLongOrNull() ?: return
                 p.ping = (System.currentTimeMillis() - t).toInt().coerceIn(0, 999)
             }
-            line.startsWith("CAM|") -> {
-                val p = roster[m.from] ?: return
-                val f = line.split('|')
-                if (medium == 0 && screen == Screen.MATCH && f.size >= 3) sim?.cameraShot(p, f[1].toInt(), f[2].toInt())
+            "MARKED" -> {
+                p.marked = true
+                sendLobby()
+                checkAllMarked()
             }
-            line == "SHIELD" -> {
-                val p = roster[m.from] ?: return
-                if (medium == 0 && pickupsOn) sim?.raiseShield(p)
+            "SHOT" -> if (f.size >= 4) hostShot(p, f[1].toInt(), f[2].toInt(), f[3] == "1")
+            "THROW" -> warnNade(f[1].toInt())
+            "NADE" -> if (clock >= p.nextNade) {
+                p.nextNade = clock + Rules.NADE_CD * 0.7f
+                roster[f[1].toInt()]?.let { damage(p, it, Rules.NADE_DMG, false) }
             }
-            line.startsWith("IN|") -> {
-                val p = roster[m.from] ?: return
-                val f = line.split('|')
-                if (f.size < 5) return
-                p.mx = f[1].toFloat().coerceIn(-1f, 1f)
-                p.my = f[2].toFloat().coerceIn(-1f, 1f)
-                p.aim = f[3].toFloat()
-                p.firing = f[4] == "1"
+            "SHIELD" -> if (clock >= p.nextShield) {
+                p.nextShield = clock + Rules.SHIELD_CD * 0.8f
+                p.shieldT = Rules.SHIELD_TIME
             }
+            "PICK" -> p.armor = Rules.ARMOR
         }
     }
 
-    // ---------------------------------------------------------------- pesan: klien menerima
+    // ------------------------------------------------------------ pesan: tamu
 
     private fun fromHost(line: String) {
+        val f = line.split('|')
         when {
             line == "#CONNECTED" -> {
                 connecting = false
-                client?.send("JOIN|${clean(store.name)}|${store.color}")
+                client?.send("JOIN|${clean(store.name)}|${store.color}|${store.primary}")
             }
             line.startsWith("#ERROR") -> {
-                say("Tidak bisa terhubung: " + line.removePrefix("#ERROR").trim())
+                say("Tidak bisa terhubung ke host")
                 leave(false)
                 screen = Screen.BROWSE
             }
             line == "#CLOSED" -> {
-                say("Koneksi ke host terputus.")
+                say("Koneksi ke host terputus")
                 leave(true)
             }
             line == "FULL" || line == "BUSY" -> {
-                say(if (line == "FULL") "Room penuh." else "Match sedang berjalan.")
+                say(if (line == "FULL") "Room penuh" else "Match sedang berjalan")
                 leave(false)
                 screen = Screen.BROWSE
             }
-            line.startsWith("WELCOME|") -> {
-                myId = line.substringAfter('|').toInt()
+            f[0] == "WELCOME" -> {
+                myId = f[1].toInt()
                 screen = Screen.LOBBY
-                sfx.play(Sfx.S.PICK)
             }
-            line == "NEEDWEAPON" -> client?.send("WEAPON|${store.weapon}")
-            line.startsWith("LOBBY|") -> applyLobby(line)
-            line.startsWith("CHAT|") -> {
-                val f = line.split('|', limit = 3)
-                if (f.size >= 3) addChat(f[1].toInt(), f[2])
+            f[0] == "LOBBY" -> {
+                applyLobby(f)
+                dropTarget()
             }
-            line.startsWith("PING|") -> client?.send("PONG|" + line.substringAfter('|'))
-            line.startsWith("START|") -> {
-                val f = line.split('|')
-                mapIdx = f[1].toInt().coerceIn(0, Maps.all.size - 1)
-                mode = f[2].toInt()
-                limitIdx = f[3].toInt().coerceIn(0, LIMITS.size - 1)
-                pickupsOn = f[4] == "1"
-                medium = f[5].toInt()
-                beginMatch()
+            f[0] == "PING" -> client?.send("PONG|${f[1]}")
+            line == "MARK" -> beginMarking()
+            line == "GO" -> beginCountdown()
+            f[0] == "ST" -> applyState(f)
+            f[0] == "EV" -> handleEvent(f.drop(1))
+            f[0] == "FIRE" -> if (f[1].toInt() != myId) sfx.shot(f[2].toInt(), 0.3f)
+            line == "WARN" -> {
+                nadeWarn = Rules.NADE_FUSE
+                sfx.play(Sfx.S.TICK)
             }
-            line.startsWith("SNAP ") -> {
-                sim?.applySnapshot(line)
-                if (screen == Screen.COUNTDOWN) me?.let { inAim = it.tAngle }
-            }
-            line.startsWith("E ") -> handleEvent(line.substring(2))
-            line.startsWith("END|") -> {
-                val rows = ArrayList<ResultRow>()
-                for (rec in line.substringAfter('|').split(';')) {
-                    val a = rec.split(',')
-                    if (a.size < 8) continue
-                    rows.add(ResultRow(a[0].toInt(), a[1], a[2].toInt(), a[3].toInt(), a[4].toInt(), a[5].toInt(), a[6].toInt(), a[7].toInt()))
-                }
-                applyEnd(rows, mode)
-            }
-            line == "BACK" -> backToLobby()
+            f[0] == "END" -> applyEnd(f[1])
+            line == "BACK" -> toLobby()
         }
     }
-
-    // ---------------------------------------------------------------- peristiwa dalam match
-
-    private fun colorOf(id: Int): Int = Theme.spectrum[(roster[id]?.color ?: 0).coerceIn(0, Theme.spectrum.size - 1)]
-
-    private fun handleEvent(e: String) {
-        val f = e.split(' ')
-        when (f[0]) {
-            "B" -> {
-                val pts = FloatArray(f.size - 2) { f[it + 2].toFloat() }
-                if (pts.size >= 4) beams.add(BeamFx(f[1].toInt(), pts))
-                val own = f[1].toInt() == myId
-                if (own) kick = 1f
-                sfx.play(Sfx.S.ZAP, if (own) 0.55f else 0.3f)
-            }
-            "H" -> {
-                val v = f[1].toInt()
-                val by = f[2].toInt()
-                flash[v] = 0.18f
-                val pv = sim?.players?.get(v)
-                if (pv != null) floats.add(FloatText(pv.shownX, pv.shownY - 0.9f, "-" + f[3], Theme.ink))
-                if (v == myId) {
-                    sfx.play(Sfx.S.HIT)
-                    sfx.buzz(60)
-                    shake = 0.5f
-                    val a = sim?.players?.get(v)
-                    val b = sim?.players?.get(by)
-                    if (a != null && b != null) {
-                        hurtAngle = kotlin.math.atan2(b.shownY - a.shownY, b.shownX - a.shownX)
-                        hurtT = 0.9f
-                    }
-                } else if (by == myId) {
-                    sfx.play(Sfx.S.TICK, 0.7f)
-                    hitMark = 0.2f
-                }
-            }
-            "S" -> {
-                val v = f[1].toInt()
-                val pv = sim?.players?.get(v)
-                if (pv != null) rings.add(Ring(pv.shownX, pv.shownY, Theme.inkSoft))
-                sfx.play(Sfx.S.SHIELD, 0.6f)
-            }
-            "K" -> {
-                val k = f[1].toInt()
-                val v = f[2].toInt()
-                val kn = roster[k]?.name ?: "?"
-                val vn = roster[v]?.name ?: "?"
-                feed.add(FeedLine("$kn mengalahkan $vn", colorOf(k)))
-                val pv = sim?.players?.get(v)
-                if (pv != null) rings.add(Ring(pv.shownX, pv.shownY, colorOf(v)))
-                if (k == myId) {
-                    sfx.play(Sfx.S.KILL)
-                    sfx.buzz(40)
-                }
-                if (v == myId) sfx.buzz(160)
-            }
-            "U" -> {
-                val i = f[1].toInt()
-                val pid = f[2].toInt()
-                val type = f[3].toInt()
-                val label = arrayOf("Perisai", "Cepat", "Sinar tiga")[type.coerceIn(0, 2)]
-                val pv = sim?.players?.get(pid)
-                if (pv != null) floats.add(FloatText(pv.shownX, pv.shownY - 0.9f, label, colorOf(pid)))
-                if (pid == myId) sfx.play(Sfx.S.PICK)
-                if (i >= 0) {
-                    // status item dari snapshot
-                }
-            }
-            "C" -> {
-                if (f[1].toInt() != myId) sfx.play(Sfx.S.ZAP, 0.35f)
-            }
-            "R" -> {
-                val pid = f[1].toInt()
-                rings.add(Ring(f[2].toFloat(), f[3].toFloat(), colorOf(pid)))
-            }
-        }
-    }
-
-    fun randomName(): String = "Pemain" + (100 + Random.nextInt(900))
 }
