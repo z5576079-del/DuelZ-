@@ -296,7 +296,8 @@ class Hud(private val v: GameView) {
             ui.p.color = Theme.alpha(Theme.black, 0.65f)
             c.drawArc(x - r, y - r, x + r, y + r, -90f, 360f * cooldown.coerceIn(0f, 1f), true, ui.p)
         }
-        ui.center(c, label, x, y + 5f, if (r > 36f) 17f else 12f, Theme.text)
+        ui.icon(c, id.let { if (it == "fire") "bullet" else it }, x, y - r * 0.16f, r * 0.34f, Theme.text)
+        ui.center(c, label, x, y + r * 0.62f, if (r > 36f) 14f else 10f, Theme.text)
         ui.hitArea(id, x - r - 6f, y - r - 6f, r * 2f + 12f, r * 2f + 12f)
     }
 

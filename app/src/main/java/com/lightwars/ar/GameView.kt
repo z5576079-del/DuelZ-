@@ -20,6 +20,13 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     var feed: CameraFeed? = null
     var onNeedCamera: () -> Unit = {}
 
+    companion object {
+        const val VERSION = "6.0"
+        private const val LOAD_TIME = 2.4f
+        private const val VERSUS_TIME = 2.8f
+    }
+
+    private var versusAt = -99f
     var page = Page.NONE
     var picked = store.primary
     var W = 800f
@@ -86,6 +93,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
                 if (cameraProblem() != null) onNeedCamera()
             }
             if (!battle) firePointer = -1
+            if (session.screen == Screen.MARK) versusAt = time
             lastScreen = session.screen
         }
     }
@@ -109,7 +117,9 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         canvas.save()
         canvas.scale(d, d)
         ui.hits.clear()
-        when (session.screen) {
+        if (time < LOAD_TIME) {
+            screens.loading(canvas, Ease.out(time / (LOAD_TIME - 0.2f)))
+        } else when (session.screen) {
             Screen.HOME, Screen.LOBBY -> when (page) {
                 Page.ARMORY -> screens.armory(canvas)
                 Page.SETTINGS -> screens.settings(canvas)
@@ -117,7 +127,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
                 Page.NONE -> if (session.screen == Screen.HOME) screens.home(canvas) else screens.lobby(canvas)
             }
             Screen.BROWSE -> screens.browse(canvas)
-            Screen.MARK -> hud.mark(canvas)
+            Screen.MARK -> if (time - versusAt < VERSUS_TIME) screens.versus(canvas, time - versusAt) else hud.mark(canvas)
             Screen.COUNTDOWN -> hud.countdown(canvas)
             Screen.MATCH -> hud.match(canvas)
             Screen.RESULT -> screens.result(canvas)
@@ -128,6 +138,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             ui.poly(canvas, floatArrayOf(-40f, 0f, W / 2f - gap + 20f, 0f, W / 2f - gap - 20f, H, -40f, H), Theme.panelHi)
             ui.poly(canvas, floatArrayOf(W / 2f + gap + 20f, 0f, W + 40f, 0f, W + 40f, H, W / 2f + gap - 20f, H), Theme.panelHi)
         }
+        if (session.connecting && time >= LOAD_TIME) screens.connecting(canvas)
         drawNotice(canvas)
         canvas.restore()
         postInvalidateOnAnimation()
@@ -204,6 +215,10 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         sfx.play(if (id == "back") Sfx.S.BACK else Sfx.S.TAP)
         when {
             id == "back" -> back()
+            id == "cancel" -> {
+                session.leave(false)
+                session.openBrowse()
+            }
             id == "leave" -> confirmLeave()
             id == "create" -> session.createRoom()
             id == "browse" -> session.openBrowse()
@@ -269,6 +284,10 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     private fun back() {
         when {
             page != Page.NONE -> page = Page.NONE
+            session.connecting -> {
+                session.leave(false)
+                session.openBrowse()
+            }
             session.screen == Screen.BROWSE -> session.leave(true)
             battle -> confirmLeave()
             session.screen != Screen.HOME -> session.leave(true)

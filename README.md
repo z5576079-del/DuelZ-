@@ -9,6 +9,7 @@ menentukan apakah bidikanmu mengenai tanda itu. Kalau lawan pindah tempat, tekan
 Kamera hanya menjadi latar; gambarnya tidak diproses, disimpan, atau dikirim.
 
 ## Fitur
+- Layar loading, lobi dengan barisan operator, dan pengantar VS sebelum perang
 - Room dengan kode 4 huruf, mode semua lawan (maksimal 4) atau tim (maksimal 6), waktu 2, 3, atau 5 menit
 - 10 senjata, senjata utama dan cadangan, koin untuk membeli senjata
 - Granat, tameng, kotak armor, tembakan kepala, bidik (zoom)

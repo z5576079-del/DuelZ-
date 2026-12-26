@@ -10,16 +10,118 @@ class Screens(private val v: GameView) {
     private val s = v.session
     private val store = v.store
 
+    /** Hanggar: garis dinding, lampu sorot, lantai berstrip, dan debu melayang. */
     private fun background(c: Canvas) {
         val w = v.W
         val h = v.H
+        val floor = h * 0.72f
         c.drawColor(Theme.bg)
-        var x = -h
+        var x = 30f
         while (x < w) {
-            ui.line(c, x, h, x + h, 0f, Theme.bgLine, 1f)
-            x += 46f
+            ui.line(c, x, 0f, x, floor, Theme.bgLine, 1.5f)
+            ui.circle(c, x + 7f, 62f, 2f, Theme.bgLine)
+            x += 94f
         }
-        ui.poly(c, floatArrayOf(0f, h - 34f, w * 0.34f, h - 34f, w * 0.38f, h, 0f, h), Theme.alpha(Theme.orange, 0.14f))
+        for ((i, lx) in floatArrayOf(w * 0.24f, w * 0.52f, w * 0.8f).withIndex()) {
+            val sway = sin(v.time * 0.7f + i * 2f) * 16f
+            ui.poly(c, floatArrayOf(lx - 14f, 0f, lx + 14f, 0f, lx + 90f + sway, floor, lx - 90f + sway, floor),
+                Theme.alpha(if (i == 1) Theme.orange else Theme.cyan, 0.05f))
+        }
+        ui.fill(c, 0f, floor, w, h - floor, Theme.panel)
+        ui.line(c, 0f, floor, w, floor, Theme.edge, 2f)
+        var sx = -20f
+        while (sx < w) {
+            ui.poly(c, floatArrayOf(sx, floor + 4f, sx + 14f, floor + 4f, sx + 6f, floor + 12f, sx - 8f, floor + 12f), Theme.alpha(Theme.gold, 0.25f))
+            sx += 30f
+        }
+        for (i in 0 until 26) {
+            val px = (i * 137.5f + v.time * (4f + i % 5)) % w
+            val py = h - ((i * 61f + v.time * (9f + i % 7)) % h)
+            ui.circle(c, px, py, 0.8f + i % 3 * 0.5f, Theme.alpha(Theme.text, 0.16f))
+        }
+    }
+
+    private fun logo(c: Canvas, x: Float, y: Float, size: Float) {
+        ui.text(c, "Duel", x + 3f, y + 4f, size, Theme.black, Theme.title)
+        ui.text(c, "Duel", x, y, size, Theme.text, Theme.title)
+        val zx = x + ui.width("Duel", size, Theme.title) + size * 0.06f
+        ui.text(c, "Z", zx + 3f, y + 4f, size * 1.14f, Theme.black, Theme.title)
+        ui.text(c, "Z", zx, y, size * 1.14f, Theme.orange, Theme.title)
+    }
+
+    fun loading(c: Canvas, p: Float) {
+        background(c)
+        val w = v.W
+        val h = v.H
+        for (i in 0 until 3) {
+            val t = Ease.back(v.appear("load$i", i * 0.18f, 0.5f))
+            val x = w * 0.66f + (i - 1) * 84f
+            val y = h * 0.78f + if (i == 1) 10f else -4f
+            Avatar.draw(ui, c, x + (1f - t) * w * 0.5f, y, if (i == 1) h * 0.56f else h * 0.46f,
+                Theme.player(i), intArrayOf(6, 4, 8)[i], v.time)
+        }
+        logo(c, 34f, h * 0.42f, 66f)
+        ui.text(c, "Perang senjata kamera bareng teman", 38f, h * 0.42f + 26f, 14f, Theme.dim)
+
+        val bw = w - 68f
+        val y = h - 40f
+        val step = when {
+            p < 0.3f -> "Menyiapkan suara"
+            p < 0.6f -> "Mengisi gudang senjata"
+            p < 0.9f -> "Memeriksa sensor arah"
+            else -> "Siap tempur"
+        }
+        ui.text(c, step, 34f, y - 10f, 13f, Theme.text, Theme.bold)
+        ui.text(c, "${(p * 100).toInt()}%", 34f + bw, y - 10f, 13f, Theme.orange, Theme.bold, Paint.Align.RIGHT)
+        val n = 34
+        for (i in 0 until n) {
+            val x = 34f + i * bw / n
+            ui.poly(c, floatArrayOf(x + 5f, y, x + bw / n - 2f + 5f, y, x + bw / n - 2f, y + 10f, x, y + 10f),
+                if (i < p * n) Theme.orange else Theme.black)
+        }
+        ui.text(c, "v${GameView.VERSION}", w - 16f, 22f, 11f, Theme.faint, Theme.bold, Paint.Align.RIGHT)
+    }
+
+    /** Pengantar sebelum menandai: barisan pemain saling berhadapan. */
+    fun versus(c: Canvas, t: Float) {
+        background(c)
+        val w = v.W
+        val h = v.H
+        val me = s.me ?: return
+        val mine = s.roster.values.filter { s.team(it) == s.team(me) }
+        val foes = s.foes()
+        val slide = (1f - Ease.out(t / 0.5f)) * w * 0.5f
+        ui.poly(c, floatArrayOf(-slide, 0f, w * 0.55f - slide, 0f, w * 0.45f - slide, h, -slide, h), Theme.alpha(Theme.cyan, 0.12f))
+        ui.poly(c, floatArrayOf(w * 0.55f + slide, 0f, w + slide, 0f, w + slide, h, w * 0.45f + slide, h), Theme.alpha(Theme.orange, 0.12f))
+        fun line(list: List<Player>, center: Float, off: Float) {
+            val n = list.size.coerceAtLeast(1)
+            val gap = minOf(96f, w * 0.4f / n)
+            for ((i, p) in list.withIndex()) {
+                val x = center + (i - (n - 1) / 2f) * gap + off
+                Avatar.draw(ui, c, x, h - 62f, h * 0.55f, Theme.player(p.color), p.gun, v.time)
+                ui.center(c, p.name, x, h - 36f, 14f, Theme.text)
+            }
+        }
+        line(mine, w * 0.24f, -slide)
+        line(foes, w * 0.76f, slide)
+        val pop = Ease.back((t - 0.35f) / 0.4f)
+        if (t > 0.35f) {
+            ui.center(c, "VS", w / 2f + 3f, h / 2f + 24f, 68f * pop, Theme.black, Theme.title)
+            ui.center(c, "VS", w / 2f, h / 2f + 20f, 68f * pop, Theme.orange, Theme.title)
+        }
+        val label = if (s.mode == Rules.TEAM) "Perang tim" else "Semua lawan"
+        ui.center(c, "$label, ${s.duration / 60} menit", w / 2f, 34f, 18f, Theme.text, Theme.title)
+    }
+
+    fun connecting(c: Canvas) {
+        ui.hits.clear()
+        ui.fill(c, 0f, 0f, v.W, v.H, Theme.alpha(Theme.black, 0.8f))
+        val x = v.W / 2f
+        val y = v.H / 2f - 20f
+        ui.arc(c, x, y, 34f, v.time * 260f, 100f, Theme.orange, 6f)
+        ui.arc(c, x, y, 22f, -v.time * 200f, 100f, Theme.cyan, 5f)
+        ui.center(c, "Menghubungkan ke room", x, y + 72f, 17f, Theme.text)
+        ui.button(c, "cancel", x - 60f, y + 88f, 120f, 34f, "Batal", size = 13f)
     }
 
     private fun header(c: Canvas, title: String, back: String = "back") {
@@ -33,41 +135,46 @@ class Screens(private val v: GameView) {
         background(c)
         val w = v.W
         val h = v.H
-        val t = v.appear("home", 0f, 0.45f)
-        val slide = (1f - Ease.back(t)) * -50f
+        val t = Ease.out(v.appear("home", 0f, 0.45f))
+        val right = w - 224f
+        val mid = (226f + right) / 2f
 
-        ui.text(c, "Duel", 24f + slide, 62f, 52f, Theme.text, Theme.title)
-        ui.text(c, "Z", 24f + slide + ui.width("Duel", 52f, Theme.title) + 3f, 62f, 58f, Theme.orange, Theme.title)
-        ui.text(c, "Perang senjata kamera bareng teman", 26f + slide, 82f, 13f, Theme.dim)
+        // profil di kiri atas
+        ui.cut(c, 14f, 10f, 214f, 50f, Theme.panel, Theme.edge)
+        ui.fill(c, 14f, 19f, 5f, 41f, Theme.player(store.color))
+        ui.text(c, store.name, 30f, 30f, 17f, Theme.text, Theme.bold)
+        ui.text(c, "Level ${store.level}", 30f, 48f, 12f, Theme.dim)
+        ui.bar(c, 92f, 41f, 74f, 6f, store.levelProgress, Theme.cyan)
+        ui.text(c, "Ganti", 218f, 30f, 11f, Theme.cyan, Theme.bold, Paint.Align.RIGHT)
+        ui.hitArea("name", 14f, 10f, 214f, 50f)
 
-        // kartu profil
-        ui.cut(c, 24f, 96f, 190f, 92f, Theme.panel, Theme.edge)
-        ui.fill(c, 24f, 105f, 5f, 83f, Theme.player(store.color))
-        ui.text(c, store.name, 40f, 120f, 19f, Theme.text, Theme.bold)
-        ui.text(c, "Level ${store.level}", 40f, 140f, 13f, Theme.dim)
-        ui.text(c, "${store.coins} koin", 200f, 140f, 13f, Theme.gold, Theme.bold, Paint.Align.RIGHT)
-        ui.bar(c, 40f, 148f, 160f, 5f, store.levelProgress, Theme.cyan)
-        ui.text(c, "Menang ${store.wins} dari ${store.matches}", 40f, 172f, 12f, Theme.dim)
-        ui.text(c, "Ganti nama", 200f, 172f, 12f, Theme.cyan, Theme.bold, Paint.Align.RIGHT)
-        ui.hitArea("name", 24f, 96f, 190f, 92f)
+        ui.cut(c, w - 224f, 14f, 96f, 36f, Theme.panel, Theme.edge)
+        ui.circle(c, w - 208f, 32f, 7f, Theme.gold)
+        ui.text(c, "${store.coins}", w - 194f, 38f, 16f, Theme.gold, Theme.bold)
+        ui.button(c, "howto", w - 118f, 14f, 48f, 34f, "", icon = "help")
+        ui.button(c, "settings", w - 62f, 14f, 48f, 34f, "", icon = "gear")
 
-        // senjata utama yang dipakai, di tengah
-        val mid = (214f + (w - 214f)) / 2f
-        val cy = h * 0.55f + sin(v.time * 1.8f) * 4f
-        ui.circle(c, mid, h * 0.55f, 92f, Theme.alpha(Theme.orange, 0.08f))
-        ui.arc(c, mid, h * 0.55f, 92f, v.time * 25f, 70f, Theme.alpha(Theme.orange, 0.6f), 3f)
-        ui.arc(c, mid, h * 0.55f, 92f, v.time * 25f + 180f, 70f, Theme.alpha(Theme.cyan, 0.5f), 3f)
-        GunArt.side(ui, c, store.primary, mid, cy, 1.75f)
-        ui.center(c, Guns.of(store.primary).name, mid, h * 0.55f + 70f, 18f, Theme.text)
-        ui.center(c, "Cadangan: ${Guns.of(store.secondary).name}", mid, h * 0.55f + 88f, 12f, Theme.dim, Theme.body)
-        ui.hitArea("armory", mid - 110f, h * 0.55f - 90f, 220f, 180f)
+        logo(c, 18f - (1f - t) * 80f, 122f, 56f)
+        ui.text(c, "Menang ${store.wins} dari ${store.matches} perang", 22f, 144f, 12f, Theme.dim)
 
-        val bx = w - 214f + (1f - Ease.out(t)) * 90f
-        ui.button(c, "create", bx, 26f, 190f, 58f, "Buat room", Theme.orange, size = 21f)
-        ui.button(c, "browse", bx, 94f, 190f, 58f, "Gabung room", Theme.cyan, size = 21f)
-        ui.button(c, "armory", bx, 162f, 190f, 44f, "Gudang senjata", size = 16f)
-        ui.button(c, "howto", bx, 214f, 190f, 44f, "Cara main", size = 16f)
-        ui.button(c, "settings", bx, 266f, 190f, 44f, "Setelan", size = 16f)
+        // operator di atas panggung
+        Avatar.pad(ui, c, mid, h - 36f, 190f, Theme.player(store.color), true)
+        Avatar.draw(ui, c, mid, h - 36f, minOf(h - 108f, 270f) * (0.85f + 0.15f * t), Theme.player(store.color), store.primary, v.time)
+        ui.hitArea("armory", mid - 80f, 80f, 160f, h - 110f)
+
+        // kartu senjata
+        val gy = h - 112f
+        ui.cut(c, 14f, gy, 206f, 92f, Theme.panel, Theme.edge)
+        GunArt.side(ui, c, store.primary, 117f, gy + 36f, 1.15f)
+        ui.text(c, Guns.of(store.primary).name, 26f, gy + 80f, 16f, Theme.text, Theme.title)
+        ui.text(c, "Ganti senjata", 208f, gy + 80f, 11f, Theme.cyan, Theme.bold, Paint.Align.RIGHT)
+        ui.hitArea("armory", 14f, gy, 206f, 92f)
+
+        val bx = right + (1f - t) * 120f
+        ui.button(c, "create", bx, 74f, 208f, 68f, "Buat room", Theme.orange, size = 23f, icon = "plus")
+        ui.button(c, "browse", bx, 154f, 208f, 68f, "Gabung room", Theme.cyan, size = 22f, icon = "join")
+        ui.button(c, "armory", bx, 234f, 208f, 50f, "Gudang senjata", size = 16f, icon = "gun")
+        ui.text(c, "v${GameView.VERSION}", w - 16f, h - 8f, 11f, Theme.faint, Theme.bold, Paint.Align.RIGHT)
     }
 
     fun armory(c: Canvas) {
@@ -181,65 +288,72 @@ class Screens(private val v: GameView) {
     fun lobby(c: Canvas) {
         background(c)
         val w = v.W
+        val h = v.H
         val host = s.role == 1
-        ui.button(c, "back", 14f, 10f, 78f, 32f, "Keluar", size = 13f)
-        ui.text(c, "Kode room", 108f, 24f, 11f, Theme.dim)
-        ui.text(c, s.code, 108f, 44f, 24f, Theme.orange, Theme.title)
-        if (host) ui.text(c, "IP ${s.hostIp}", 200f, 40f, 12f, Theme.dim)
+        ui.button(c, "back", 14f, 12f, 76f, 34f, "Keluar", size = 13f)
+        // kode room sebagai empat petak
+        ui.text(c, "Kode room", 104f, 20f, 11f, Theme.dim)
+        for ((i, ch) in s.code.withIndex()) {
+            val x = 104f + i * 34f
+            ui.cut(c, x, 25f, 30f, 34f, Theme.panel, Theme.orange, 6f)
+            ui.center(c, ch.toString(), x + 15f, 50f, 22f, Theme.text, Theme.title)
+        }
+        if (host) ui.text(c, "IP ${s.hostIp}", 250f, 49f, 12f, Theme.dim)
+        ui.button(c, "mode", w - 292f, 12f, 150f, 34f, if (s.mode == Rules.TEAM) "Mode: tim" else "Mode: semua lawan", enabled = host, size = 12f)
+        ui.button(c, "dur", w - 132f, 12f, 118f, 34f, "${s.duration / 60} menit", enabled = host, size = 14f)
 
-        val rw = 210f
-        val lw = w - rw - 40f
-        val cw = (lw - 8f) / 2f
+        // barisan operator
         val list = s.roster.values.toList()
         val slots = if (s.mode == Rules.FFA) maxOf(4, list.size) else 6
+        val cw = (w - 28f) / slots
+        val feet = h - 120f
+        val tall = minOf(feet - 68f, 190f)
         for (i in 0 until slots) {
-            val x = 14f + (i % 2) * (cw + 8f)
-            val y = 56f + (i / 2) * 66f
+            val x = 14f + cw * i + cw / 2f
             val p = list.getOrNull(i)
+            val col = if (p == null) Theme.edge else Theme.player(p.color)
+            val ready = p != null && (p.id == 0 || p.ready)
+            Avatar.pad(ui, c, x, feet, cw - 12f, col, ready)
+            val pop = if (p == null) 1f else Ease.back(v.appear("join${p.id}", 0f, 0.45f))
+            Avatar.draw(ui, c, x, feet, tall * pop, col, p?.gun ?: 4, v.time, p == null)
             if (p == null) {
-                ui.cut(c, x, y, cw, 58f, Theme.alpha(Theme.panel, 0.5f), Theme.alpha(Theme.edge, 0.5f))
-                ui.center(c, "Menunggu pemain", x + cw / 2f, y + 34f, 13f, Theme.faint, Theme.body)
+                ui.center(c, "+", x, feet - tall * 0.45f, 28f, Theme.faint)
+                ui.center(c, "Kosong", x, feet + 26f, 12f, Theme.faint, Theme.body)
                 continue
             }
-            ui.cut(c, x, y, cw, 58f, Theme.panel, if (p.id == s.myId) Theme.text else Theme.edge)
-            ui.fill(c, x, y + 9f, 6f, 49f, Theme.player(p.color))
-            ui.text(c, p.name, x + 16f, y + 22f, 16f, Theme.text, Theme.bold)
-            val team = if (s.mode == Rules.TEAM) (if (p.slot % 2 == 0) "Tim A, " else "Tim B, ") else ""
-            ui.text(c, team + Guns.of(p.gun).name, x + 16f, y + 40f, 11f, Theme.dim)
-            GunArt.side(ui, c, p.gun.coerceIn(0, Guns.all.size - 1), x + cw - 50f, y + 24f, 0.55f)
-            val status = if (p.id == 0) "Host" else if (p.ready) "Siap, ${p.ping} ms" else "Belum siap"
-            ui.text(c, status, x + cw - 10f, y + 50f, 11f, if (p.id == 0 || p.ready) Theme.green else Theme.faint, Theme.bold, Paint.Align.RIGHT)
+            val tw = cw - 8f
+            ui.cut(c, x - tw / 2f, feet + 12f, tw, 34f, Theme.alpha(Theme.black, 0.75f), if (p.id == s.myId) Theme.text else 0, 6f)
+            ui.center(c, p.name, x, feet + 26f, 13f, Theme.text)
+            val team = if (s.mode == Rules.TEAM) (if (p.slot % 2 == 0) "A, " else "B, ") else ""
+            val status = if (p.id == 0) "Host" else if (p.ready) "Siap" else "Belum siap"
+            ui.center(c, team + status, x, feet + 40f, 10f, if (ready) Theme.green else Theme.faint)
         }
-
-        val x = w - rw - 14f
-        ui.button(c, "mode", x, 12f, rw, 34f, "Mode: " + if (s.mode == Rules.TEAM) "tim" else "semua lawan", enabled = host, size = 13f)
-        ui.button(c, "dur", x, 56f, rw, 34f, "Waktu: ${s.duration / 60} menit", enabled = host, size = 13f)
-        ui.text(c, "Warnamu", x, 110f, 11f, Theme.dim)
-        for (i in Theme.players.indices) {
-            val cx = x + 16f + i * 35.5f
-            val taken = s.roster.values.any { it.id != s.myId && it.color == i }
-            ui.circle(c, cx, 130f, 13f, Theme.alpha(Theme.players[i], if (taken) 0.2f else 1f))
-            if (s.me?.color == i) ui.circle(c, cx, 130f, 16f, Theme.text, false, 2f)
-            ui.hitArea("color$i", cx - 17f, 113f, 34f, 34f)
-        }
-        ui.button(c, "armory", x, 156f, rw, 36f, "Senjata: ${Guns.of(store.primary).name}", size = 13f)
 
         val camera = v.cameraProblem()
         val warn = when {
             !s.aim.available -> "HP ini tidak punya sensor arah"
             camera != null -> camera
+            host && s.startReason().isNotEmpty() -> s.startReason()
+            !host && s.me?.ready == true -> "Menunggu host memulai"
             else -> "Sensor ${s.aim.label} dan kamera siap"
         }
-        ui.text(c, warn, x, 214f, 11f, if (!s.aim.available || camera != null) Theme.red else Theme.dim)
+        ui.center(c, warn, w / 2f, h - 60f, 11f, if (!s.aim.available || camera != null) Theme.red else Theme.dim)
 
+        // bilah bawah
+        val by = h - 50f
+        for (i in Theme.players.indices) {
+            val cx = 28f + i * 32f
+            val taken = s.roster.values.any { it.id != s.myId && it.color == i }
+            ui.circle(c, cx, by + 20f, 12f, Theme.alpha(Theme.players[i], if (taken) 0.2f else 1f))
+            if (s.me?.color == i) ui.circle(c, cx, by + 20f, 15f, Theme.text, false, 2f)
+            ui.hitArea("color$i", cx - 16f, by, 32f, 40f)
+        }
+        ui.button(c, "armory", 216f, by, maxOf(150f, w - 430f), 40f, Guns.of(store.primary).name, size = 14f, icon = "gun")
         if (host) {
-            val reason = s.startReason()
-            ui.button(c, "start", x, 228f, rw, 62f, "Mulai perang", Theme.orange, reason.isEmpty() && s.aim.available, 22f)
-            ui.center(c, reason, x + rw / 2f, 312f, 11f, Theme.dim, Theme.body)
+            ui.button(c, "start", w - 196f, by - 4f, 182f, 44f, "Mulai perang", Theme.orange, s.startReason().isEmpty() && s.aim.available, 19f)
         } else {
             val ready = s.me?.ready == true
-            ui.button(c, "ready", x, 228f, rw, 62f, if (ready) "Batal siap" else "Siap", if (ready) Theme.panelHi else Theme.green, s.aim.available, 22f)
-            ui.center(c, if (ready) "Menunggu host" else "", x + rw / 2f, 312f, 11f, Theme.dim, Theme.body)
+            ui.button(c, "ready", w - 196f, by - 4f, 182f, 44f, if (ready) "Batal siap" else "Siap", if (ready) Theme.panelHi else Theme.green, s.aim.available, 19f)
         }
     }
 
@@ -263,12 +377,10 @@ class Screens(private val v: GameView) {
             val col = Theme.player(r.color)
             ui.cut(c, x - 54f, base - hh, 108f, hh, Theme.panelHi, col)
             ui.center(c, "${rank + 1}", x, base - hh + 34f, 28f, col, Theme.title)
-            // sosok pemain
             val top = base - hh
-            ui.circle(c, x, top - 58f, 13f, col)
-            ui.poly(c, floatArrayOf(x - 18f, top - 4f, x - 14f, top - 42f, x + 14f, top - 42f, x + 18f, top - 4f), Theme.mix(col, Theme.bg, 0.3f))
-            GunArt.side(ui, c, s.roster[r.id]?.gun ?: 4, x + 6f, top - 26f, 0.6f)
-            ui.center(c, r.name, x, top - 78f, 14f, Theme.text)
+            val tall = minOf(92f, base - 108f - 76f).coerceAtLeast(64f)
+            Avatar.draw(ui, c, x, top, tall, col, s.roster[r.id]?.gun ?: 4, v.time)
+            ui.center(c, r.name, x, top - tall - 6f, 14f, Theme.text)
         }
 
         val tx = w - 250f
