@@ -22,6 +22,9 @@ Kamera hanya menjadi latar; gambarnya tidak diproses, disimpan, atau dikirim.
 
 Host harus tetap membuka aplikasi selama perang.
 
+## Membuat ulang gambar
+`python3 tools/build_assets.py <folder OBJ Ultimate Gun Pack> app/src/main/res op icon fp side bg`. Lisensi aset ada di `CREDITS.md`.
+
 ## Membuat APK
 Setiap push ke `main` menjalankan workflow **Build APK** di tab Actions. Download artifact **DuelZ-apk**,
 ekstrak, lalu install `DuelZ-debug.apk`.

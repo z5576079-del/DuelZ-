@@ -51,6 +51,8 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
     private var trigger = false
     private var triggerUsed = false
     var kick = 0f
+    var shots = 0
+    private var reloadStage = 0
     var hitT = 0f
     var headHit = false
     var hurtT = 0f
@@ -389,13 +391,15 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
         reloadT = 0f
         shotCd = 0.35f
         scoped = false
-        sfx.play(Sfx.S.RELOAD, 0.6f)
+        sfx.foley(Sfx.F.SLIDE)
     }
 
     fun reload() {
         if (reloadT > 0f || ammo[slotIdx] >= gun.mag) return
         reloadT = gun.reload
-        sfx.play(Sfx.S.RELOAD)
+        reloadStage = 0
+        scoped = false
+        sfx.foley(if (gun.cat == SHOTGUN) Sfx.F.SHELL else Sfx.F.MAG_OUT)
     }
 
     private fun shoot() {
@@ -412,7 +416,10 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
         ammo[slotIdx]--
         shotCd = g.cd
         kick = 1f
-        sfx.shot(g.cat)
+        shots++
+        sfx.shot(gunIndex)
+        if (gunIndex == 6) sfx.foley(Sfx.F.RACK, 380L)
+        if (g.cat == SNIPER) sfx.foley(Sfx.F.BOLT, 550L)
         sfx.buzz(if (g.auto) 12 else 30)
 
         val box = pickup
@@ -426,7 +433,7 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
         val t = inCone(if (scoped) g.cone * 0.75f else g.cone)
         val m = t?.let { marks[it.id] }
         // bidik sedikit di atas titik tanda dihitung kena kepala
-        val head = m != null && g.cat != SHOTGUN && g.cat != HEAVY &&
+        val head = m != null && g.cat != SHOTGUN &&
             aim.pitch - m.pitch > 3.5f && abs(AimSensor.wrap(m.yaw - aim.yaw)) < 3f
         val id = t?.id ?: -1
         if (role == 1) hostShot(self, gunIndex, id, head) else client?.send("SHOT|$gunIndex|$id|${if (head) 1 else 0}")
@@ -465,8 +472,8 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
         val gun = Guns.of(g)
         if (clock < p.nextShot) return
         p.nextShot = clock + gun.cd * 0.6f
-        if (p.id != myId) sfx.shot(gun.cat, 0.3f)
-        host?.broadcast("FIRE|${p.id}|${gun.cat}")
+        if (p.id != myId) sfx.farShot(g)
+        host?.broadcast("FIRE|${p.id}|$g")
         val v = roster[targetId] ?: return
         damage(p, v, if (head) gun.dmg * 3 / 2 else gun.dmg, head)
     }
@@ -606,6 +613,50 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
         screen = Screen.LOBBY
     }
 
+    // ------------------------------------------------------------ pratinjau untuk tangkapan layar
+
+    fun preview(name: String) {
+        role = 1
+        myId = 0
+        code = "KTRW"
+        hostIp = "192.168.43.1"
+        roster.clear()
+        val names = listOf("Raka", "Dimas", "Sinta", "Bayu")
+        val guns = intArrayOf(4, 5, 2, 8)
+        for (i in 0 until 4) {
+            val p = Player(i)
+            p.name = names[i]
+            p.color = i
+            p.slot = i
+            p.gun = guns[i]
+            p.ready = i != 3
+            p.kills = 9 - i * 2
+            p.deaths = 2 + i
+            roster[i] = p
+        }
+        when (name) {
+            "lobby" -> screen = Screen.LOBBY
+            "match", "ads", "reload" -> {
+                screen = Screen.MATCH
+                timeLeft = 154f
+                refill()
+                ammo[0] = 21
+                marks[1] = Mark(aim.yaw + 6f, aim.pitch + 1f)
+                marks[2] = Mark(aim.yaw - 19f, aim.pitch)
+                marks[3] = Mark(aim.yaw + 120f, aim.pitch)
+                if (name == "ads") scoped = true
+                if (name == "reload") reload()
+                pickupT = 999f
+            }
+            "result" -> {
+                winTitle = "Raka JUARA"
+                earned = 225
+                rows = roster.values.map { Row(it.id, it.name, it.color, it.kills, it.deaths, it.id) }
+                screen = Screen.RESULT
+            }
+        }
+    }
+
     // ------------------------------------------------------------ loop
 
     fun update(dt: Float) {
@@ -670,6 +721,15 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
 
         if (reloadT > 0f) {
             reloadT -= dt
+            val done = 1f - reloadT / gun.reload
+            if (reloadStage == 0 && done > 0.55f) {
+                reloadStage = 1
+                sfx.foley(if (gun.cat == SHOTGUN) Sfx.F.SHELL else Sfx.F.MAG_IN)
+            }
+            if (reloadStage == 1 && done > 0.82f) {
+                reloadStage = 2
+                sfx.foley(if (gun.cat == SHOTGUN) Sfx.F.RACK else if (gun.cat == PISTOL) Sfx.F.SLIDE else Sfx.F.BOLT)
+            }
             if (reloadT <= 0f) {
                 reloadT = 0f
                 ammo[slotIdx] = gun.mag
@@ -842,7 +902,7 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
             line == "GO" -> beginCountdown()
             f[0] == "ST" -> applyState(f)
             f[0] == "EV" -> handleEvent(f.drop(1))
-            f[0] == "FIRE" -> if (f[1].toInt() != myId) sfx.shot(f[2].toInt(), 0.3f)
+            f[0] == "FIRE" -> if (f[1].toInt() != myId) sfx.farShot(f[2].toInt())
             line == "WARN" -> {
                 nadeWarn = Rules.NADE_FUSE
                 sfx.play(Sfx.S.TICK)

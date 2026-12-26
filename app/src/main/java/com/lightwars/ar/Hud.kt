@@ -18,6 +18,8 @@ class Hud(private val v: GameView) {
     private val store = v.store
     private val mask = Path()
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var seenShots = 0
+    private val born = ArrayList<Float>()
 
     /** Piksel dp per derajat. Lensa belakang umumnya sekitar 65 derajat mendatar. */
     private fun ppd() = v.W / 65f * (if (s.scoped) 2f else 1f)
@@ -186,7 +188,28 @@ class Hud(private val v: GameView) {
         if (!me.alive) return
         val lower = if (s.reloadT > 0f) sin((1f - s.reloadT / s.gun.reload) * Math.PI.toFloat()) else 0f
         val swap = 1f - v.tw("swap${s.slotIdx}", 1f, 0.3f)
-        GunArt.held(ui, c, s.gunIndex, v.W, v.H, v.time, s.kick, maxOf(lower, swap), Theme.player(me.color), store.leftHanded)
+        casings(c)
+        GunArt.held(ui, c, s.gunIndex, v.W, v.H, v.time, s.kick, maxOf(lower, swap), s.scoped, store.leftHanded)
+    }
+
+    /** Selongsong terlempar dari senjata tiap kali menembak. */
+    private fun casings(c: Canvas) {
+        if (s.shots != seenShots) {
+            seenShots = s.shots
+            born.add(v.time)
+        }
+        born.removeAll { v.time - it > 0.5f }
+        val dir = if (store.leftHanded) -1f else 1f
+        for (t0 in born) {
+            val t = v.time - t0
+            val x = v.W * (0.5f + dir * (0.13f + t * 0.55f))
+            val y = v.H * 0.74f - t * v.H * 0.9f + t * t * v.H * 2.4f
+            c.save()
+            c.rotate(t * 900f, x, y)
+            ui.fill(c, x - 6f, y - 2.5f, 12f, 5f, Theme.gold)
+            ui.fill(c, x + 3f, y - 2.5f, 3f, 5f, Color.parseColor("#9C7420"))
+            c.restore()
+        }
     }
 
     private fun scopeOverlay(c: Canvas) {

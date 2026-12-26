@@ -3,6 +3,8 @@ package com.lightwars.ar
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.os.Handler
+import android.os.Looper
 import android.os.Vibrator
 import java.io.File
 import java.io.FileOutputStream
@@ -13,22 +15,29 @@ import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 
-/** Efek suara disintesis di kode (tanpa berkas aset), lalu dimainkan lewat SoundPool. */
+/** Tembakan dan isi ulang memakai rekaman asli (res/raw); bunyi menu disintesis. */
 class Sfx(private val ctx: Context, private val store: Store) {
-    enum class S { ZAP, HIT, KILL, PICK, TICK, GO, WIN, LOSE, TAP, BACK, READY, SHIELD, PISTOL, AUTO, BOOMSTICK, SNIPE, BOOM, RELOAD, EMPTY }
+    enum class S { ZAP, HIT, KILL, PICK, TICK, GO, WIN, LOSE, TAP, BACK, READY, SHIELD, BOOM, EMPTY }
+    enum class F { MAG_OUT, MAG_IN, BOLT, SHELL, RACK, SLIDE }
 
     private val pool: SoundPool
     private val ids = HashMap<S, Int>()
     private val loaded = HashSet<Int>()
     private val vib = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     private val rate = 22050
+    private val handler = Handler(Looper.getMainLooper())
+    private var shotIds = IntArray(0)
+    private var farIds = IntArray(0)
+    private var foleyIds = IntArray(0)
+    private var boomId = 0
+    private var clickId = 0
 
     init {
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        pool = SoundPool.Builder().setMaxStreams(8).setAudioAttributes(attrs).build()
+        pool = SoundPool.Builder().setMaxStreams(14).setAudioAttributes(attrs).build()
         pool.setOnLoadCompleteListener { _, id, status -> if (status == 0) loaded.add(id) }
         try {
             make(S.ZAP, sweep(1500f, 260f, 0.16f, 0.5f, 18f))
@@ -43,16 +52,10 @@ class Sfx(private val ctx: Context, private val store: Store) {
             make(S.BACK, sweep(420f, 420f, 0.04f, 0.35f, 40f))
             make(S.READY, seq(sweep(520f, 520f, 0.05f, 0.4f, 12f), sweep(780f, 780f, 0.08f, 0.4f, 10f)))
             make(S.SHIELD, mix(sweep(300f, 1200f, 0.18f, 0.4f, 8f), noise(0.18f, 0.2f, 10f)))
-            make(S.PISTOL, mix(noise(0.12f, 0.6f, 22f), sweep(320f, 90f, 0.12f, 0.6f, 14f)))
-            make(S.AUTO, mix(noise(0.08f, 0.55f, 20f), sweep(240f, 100f, 0.08f, 0.45f, 14f)))
-            make(S.BOOMSTICK, mix(noise(0.3f, 0.8f, 12f), sweep(150f, 50f, 0.3f, 0.6f, 9f)))
-            make(S.SNIPE, seq(mix(noise(0.1f, 0.8f, 14f), sweep(500f, 80f, 0.1f, 0.7f, 8f)), noise(0.35f, 0.2f, 7f)))
-            make(S.BOOM, mix(noise(0.6f, 0.9f, 7f), sweep(100f, 35f, 0.6f, 0.8f, 5f)))
-            make(S.RELOAD, seq(noise(0.04f, 0.5f, 30f), ShortArray(rate / 8), noise(0.05f, 0.6f, 25f)))
-            make(S.EMPTY, sweep(1800f, 1800f, 0.025f, 0.3f, 30f))
         } catch (e: Exception) {
             // tanpa suara kalau gagal
         }
+        loadSamples()
     }
 
     private fun make(s: S, pcm: ShortArray) {
@@ -113,21 +116,41 @@ class Sfx(private val ctx: Context, private val store: Store) {
     }
 
     fun play(s: S, volume: Float = 1f) {
+        if (s == S.BOOM) return sample(boomId, volume)
+        if (s == S.EMPTY) return sample(clickId, volume)
         if (!store.sound) return
         val id = ids[s] ?: return
         if (!loaded.contains(id)) return
         pool.play(id, volume, volume, 1, 0, 1f)
     }
 
-    fun shot(cat: Int, volume: Float = 0.8f) {
-        val s = when (cat) {
-            SMG, RIFLE -> S.AUTO
-            SHOTGUN -> S.BOOMSTICK
-            SNIPER -> S.SNIPE
-            HEAVY -> S.BOOM
-            else -> S.PISTOL
-        }
-        play(s, volume)
+    /** Rekaman tembakan asli per senjata. */
+    fun shot(gun: Int) = sample(shotIds.getOrElse(gun) { 0 }, 0.95f)
+
+    /** Tembakan pemain lain terdengar dari jauh. */
+    fun farShot(gun: Int) = sample(farIds.getOrElse(Guns.of(gun).cat) { 0 }, 0.55f)
+
+    fun foley(f: F, delayMs: Long = 0L) {
+        val id = foleyIds.getOrElse(f.ordinal) { 0 }
+        if (delayMs == 0L) sample(id, 0.8f) else handler.postDelayed({ sample(id, 0.8f) }, delayMs)
+    }
+
+    private fun sample(id: Int, volume: Float) {
+        if (!store.sound || id == 0) return
+        pool.play(id, volume, volume, 1, 0, 1f)
+    }
+
+    private fun loadSamples() {
+        val p = pool
+        fun load(res: Int) = p.load(ctx, res, 1)
+        shotIds = intArrayOf(R.raw.shot_0, R.raw.shot_1, R.raw.shot_2, R.raw.shot_3, R.raw.shot_4,
+            R.raw.shot_5, R.raw.shot_6, R.raw.shot_7, R.raw.shot_8, R.raw.shot_9).map { load(it) }.toIntArray()
+        farIds = intArrayOf(R.raw.far_pistol, R.raw.far_smg, R.raw.far_rifle, R.raw.far_shotgun, R.raw.far_sniper,
+            R.raw.far_lmg).map { load(it) }.toIntArray()
+        foleyIds = intArrayOf(R.raw.foley_mag_out, R.raw.foley_mag_in, R.raw.foley_bolt, R.raw.foley_shell,
+            R.raw.foley_rack, R.raw.foley_slide).map { load(it) }.toIntArray()
+        boomId = load(R.raw.boom)
+        clickId = load(R.raw.foley_click)
     }
 
     @Suppress("DEPRECATION")
@@ -141,6 +164,7 @@ class Sfx(private val ctx: Context, private val store: Store) {
     }
 
     fun release() {
+        handler.removeCallbacksAndMessages(null)
         pool.release()
     }
 }

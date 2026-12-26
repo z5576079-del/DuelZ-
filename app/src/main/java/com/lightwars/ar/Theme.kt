@@ -1,5 +1,6 @@
 package com.lightwars.ar
 
+import android.content.res.AssetManager
 import android.graphics.Color
 import android.graphics.Typeface
 import kotlin.math.pow
@@ -26,9 +27,15 @@ object Theme {
         Color.parseColor("#F0434F"), Color.parseColor("#B57BFF"), Color.parseColor("#FFC940")
     )
 
-    val title: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
-    val bold: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-    val body: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+    var title: Typeface = Typeface.DEFAULT_BOLD
+    var bold: Typeface = Typeface.DEFAULT_BOLD
+    var body: Typeface = Typeface.DEFAULT
+
+    fun load(assets: AssetManager) {
+        title = Typeface.createFromAsset(assets, "title.ttf")
+        bold = Typeface.createFromAsset(assets, "bold.ttf")
+        body = Typeface.createFromAsset(assets, "body.ttf")
+    }
 
     fun player(i: Int) = players[i.coerceIn(0, players.size - 1)]
 

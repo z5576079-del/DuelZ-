@@ -2,6 +2,7 @@ package com.lightwars.ar
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import kotlin.math.sin
 
 /** Semua layar menu. Satuan dp, orientasi landscape. */
@@ -9,36 +10,22 @@ class Screens(private val v: GameView) {
     private val ui = v.ui
     private val s = v.session
     private val store = v.store
+    private val area = RectF()
+    private val smooth = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    /** Hanggar: garis dinding, lampu sorot, lantai berstrip, dan debu melayang. */
-    private fun background(c: Canvas) {
+    /** Gudang hasil render, dipotong tengah agar memenuhi layar. */
+    private fun background(c: Canvas, dim: Float = 0.12f) {
         val w = v.W
         val h = v.H
-        val floor = h * 0.72f
         c.drawColor(Theme.bg)
-        var x = 30f
-        while (x < w) {
-            ui.line(c, x, 0f, x, floor, Theme.bgLine, 1.5f)
-            ui.circle(c, x + 7f, 62f, 2f, Theme.bgLine)
-            x += 94f
-        }
-        for ((i, lx) in floatArrayOf(w * 0.24f, w * 0.52f, w * 0.8f).withIndex()) {
-            val sway = sin(v.time * 0.7f + i * 2f) * 16f
-            ui.poly(c, floatArrayOf(lx - 14f, 0f, lx + 14f, 0f, lx + 90f + sway, floor, lx - 90f + sway, floor),
-                Theme.alpha(if (i == 1) Theme.orange else Theme.cyan, 0.05f))
-        }
-        ui.fill(c, 0f, floor, w, h - floor, Theme.panel)
-        ui.line(c, 0f, floor, w, floor, Theme.edge, 2f)
-        var sx = -20f
-        while (sx < w) {
-            ui.poly(c, floatArrayOf(sx, floor + 4f, sx + 14f, floor + 4f, sx + 6f, floor + 12f, sx - 8f, floor + 12f), Theme.alpha(Theme.gold, 0.25f))
-            sx += 30f
-        }
-        for (i in 0 until 26) {
-            val px = (i * 137.5f + v.time * (4f + i % 5)) % w
-            val py = h - ((i * 61f + v.time * (9f + i % 7)) % h)
-            ui.circle(c, px, py, 0.8f + i % 3 * 0.5f, Theme.alpha(Theme.text, 0.16f))
-        }
+        val b = Art.get(Art.bg) ?: return
+        val k = maxOf(w / b.width, h / b.height) * 1.04f
+        val bw = b.width * k
+        val bh = b.height * k
+        val dx = sin(v.time * 0.25f) * (bw - w) * 0.4f
+        area.set((w - bw) / 2f + dx, (h - bh) / 2f, (w + bw) / 2f + dx, (h + bh) / 2f)
+        c.drawBitmap(b, null, area, smooth)
+        if (dim > 0f) ui.fill(c, 0f, 0f, w, h, Theme.alpha(Theme.black, dim))
     }
 
     private fun logo(c: Canvas, x: Float, y: Float, size: Float) {
@@ -165,7 +152,7 @@ class Screens(private val v: GameView) {
         // kartu senjata
         val gy = h - 112f
         ui.cut(c, 14f, gy, 206f, 92f, Theme.panel, Theme.edge)
-        GunArt.side(ui, c, store.primary, 117f, gy + 36f, 1.15f)
+        GunArt.side(ui, c, store.primary, 117f, gy + 36f, 1.2f)
         ui.text(c, Guns.of(store.primary).name, 26f, gy + 80f, 16f, Theme.text, Theme.title)
         ui.text(c, "Ganti senjata", 208f, gy + 80f, 11f, Theme.cyan, Theme.bold, Paint.Align.RIGHT)
         ui.hitArea("armory", 14f, gy, 206f, 92f)
@@ -178,7 +165,7 @@ class Screens(private val v: GameView) {
     }
 
     fun armory(c: Canvas) {
-        background(c)
+        background(c, 0.55f)
         header(c, "Gudang senjata")
         val w = v.W
         val cw = (w - 28f - 4 * 6f) / 5f
@@ -201,13 +188,13 @@ class Screens(private val v: GameView) {
         ui.cut(c, 14f, y, w - 28f, h, Theme.panel, Theme.edge)
         ui.text(c, g.name, 30f, y + 28f, 22f, Theme.text, Theme.title)
         ui.text(c, CATEGORY[g.cat] + if (g.auto) ", otomatis" else ", satu-satu", 30f, y + 46f, 12f, Theme.dim)
-        GunArt.side(ui, c, i, 110f, y + h - 46f, 1.15f)
+        GunArt.side(ui, c, i, 112f, y + h - 44f, 1.35f)
 
         val sx = 230f
         val sw = (w - sx - 210f).coerceAtLeast(120f)
         stat(c, "Daya", g.dmg / 85f, sx, y + 22f, sw)
         stat(c, "Kecepatan tembak", (0.09f / g.cd), sx, y + 48f, sw)
-        stat(c, "Peluru", g.mag / 36f, sx, y + 74f, sw)
+        stat(c, "Peluru", g.mag / 60f, sx, y + 74f, sw)
         stat(c, "Mudah kena", g.cone / 16f, sx, y + 100f, sw)
 
         val bx = w - 190f
@@ -227,7 +214,7 @@ class Screens(private val v: GameView) {
     }
 
     fun settings(c: Canvas) {
-        background(c)
+        background(c, 0.55f)
         header(c, "Setelan")
         val items = listOf(
             Triple("sound", "Suara", store.sound),
@@ -244,7 +231,7 @@ class Screens(private val v: GameView) {
     }
 
     fun howto(c: Canvas) {
-        background(c)
+        background(c, 0.55f)
         header(c, "Cara main")
         val steps = listOf(
             "Semua pemain di Wi-Fi atau hotspot yang sama" to "Satu orang buat room, yang lain gabung pakai kode 4 huruf.",
@@ -263,7 +250,7 @@ class Screens(private val v: GameView) {
     }
 
     fun browse(c: Canvas) {
-        background(c)
+        background(c, 0.55f)
         header(c, "Gabung room")
         val rooms = s.browse.live().take(3)
         val lw = v.W - 260f
@@ -358,7 +345,7 @@ class Screens(private val v: GameView) {
     }
 
     fun result(c: Canvas) {
-        background(c)
+        background(c, 0.55f)
         val w = v.W
         val h = v.H
         ui.center(c, s.winTitle, w / 2f, 40f, 30f, Theme.text, Theme.title)

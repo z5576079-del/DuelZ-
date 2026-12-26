@@ -26,6 +26,8 @@ class MainActivity : Activity() {
 
         val store = Store(applicationContext)
         if (store.name.isBlank()) store.name = "Pemain" + (100..999).random()
+        Theme.load(assets)
+        Art.init(resources)
         sfx = Sfx(applicationContext, store)
         aim = AimSensor(applicationContext)
         session = Session(applicationContext, store, sfx, aim)
@@ -42,6 +44,8 @@ class MainActivity : Activity() {
         root.addView(feed, FrameLayout.LayoutParams(-1, -1))
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
+        // dipakai CI untuk tangkapan layar tiap tampilan
+        intent?.getStringExtra("preview")?.let { view.preview(it) }
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {

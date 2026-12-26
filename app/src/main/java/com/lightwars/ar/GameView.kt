@@ -21,7 +21,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     var onNeedCamera: () -> Unit = {}
 
     companion object {
-        const val VERSION = "6.0"
+        const val VERSION = "7.0"
         private const val LOAD_TIME = 2.4f
         private const val VERSUS_TIME = 2.8f
     }
@@ -65,6 +65,19 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         H = h / d
     }
 
+    private var skipIntro = false
+
+    fun preview(name: String) {
+        if (name == "loading") return
+        skipIntro = true
+        time = 10f
+        when (name) {
+            "home" -> {}
+            "armory" -> page = Page.ARMORY
+            else -> session.preview(name)
+        }
+    }
+
     val battle: Boolean
         get() = session.screen == Screen.MARK || session.screen == Screen.COUNTDOWN || session.screen == Screen.MATCH
 
@@ -93,7 +106,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
                 if (cameraProblem() != null) onNeedCamera()
             }
             if (!battle) firePointer = -1
-            if (session.screen == Screen.MARK) versusAt = time
+            if (session.screen == Screen.MARK && !skipIntro) versusAt = time
             lastScreen = session.screen
         }
     }

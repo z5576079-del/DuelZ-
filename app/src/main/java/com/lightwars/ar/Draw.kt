@@ -57,7 +57,7 @@ class Ui {
     }
 
     /** Panel bersudut potong (kiri atas dan kanan bawah). */
-    fun cut(c: Canvas, x: Float, y: Float, w: Float, h: Float, fill: Int, border: Int = 0, k: Float = 9f) {
+    fun cut(c: Canvas, x: Float, y: Float, w: Float, h: Float, fill: Int, border: Int = 0, k: Float = 5f) {
         val pts = floatArrayOf(x + k, y, x + w, y, x + w, y + h - k, x + w - k, y + h, x, y + h, x, y + k)
         poly(c, pts, fill)
         if (border != 0) poly(c, pts, border, false, 1.5f)
@@ -95,8 +95,6 @@ class Ui {
         val bg = if (!enabled) Theme.panel else if (down) Theme.mix(accent, Theme.text, 0.25f) else accent
         cut(c, x, y + o, w, h, bg, if (accent == Theme.panelHi || !enabled) Theme.edge else 0)
         val fg = if (!enabled) Theme.faint else if (accent == Theme.orange || accent == Theme.cyan || accent == Theme.green || accent == Theme.gold) Theme.black else Theme.text
-        // kilap tipis di tepi atas
-        if (enabled) fill(c, x + 10f, y + o + 2f, w - 14f, 2f, Theme.alpha(Theme.text, 0.22f))
         val shift = if (icon.isEmpty()) 0f else size * 0.9f
         if (icon.isNotEmpty()) {
             val half = if (label.isEmpty()) 0f else width(label, size) / 2f + size * 0.2f

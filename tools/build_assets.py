@@ -1,0 +1,342 @@
+# Membuat semua gambar game dari model CC0 Quaternius. Pakai: python3 build_assets.py <folder OBJ> <res dir>
+import sys, os, json, numpy as np
+from PIL import Image, ImageFilter
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from r3d import load, shade, raster, srgb
+
+OBJ, RES = sys.argv[1], sys.argv[2]
+OUT = os.path.join(RES, 'drawable-nodpi'); os.makedirs(OUT, exist_ok=True)
+rng = np.random.default_rng(7)
+
+# nama model, pegangan (px pada pratinjau 630x255), pegangan depan, moncong, meter per unit, jenis
+GUNS = [
+ ('Pistol_1',           (195,165), (195,165), (494,48),  .15,  'pistol'),
+ ('Revolver_2',         (115,168), (115,168), (553,52),  .14,  'pistol'),
+ ('SubmachineGun_3',    (295,150), (521,145), (610,58),  .15,  'vgrip'),
+ ('SubmachineGun_1',    (200,150), (350,92),  (500,58),  .155, 'guard'),
+ ('AssaultRifle2_1',    (195,148), (400,80),  (610,75),  .15,  'guard'),
+ ('AssaultRifle_2',     (197,128), (410,82),  (610,70),  .15,  'guard'),
+ ('Shotgun_3',          (185,125), (385,118), (610,95),  .15,  'guard'),
+ ('Shotgun_ShortStock', (112,142), (492,112), (610,85),  .14,  'guard'),
+ ('SniperRifle_3',      (185,145), (340,128), (610,112), .15,  'guard'),
+ ('Bullpup_1',          (300,172), (532,150), (610,95),  .15,  'vgrip'),
+]
+
+# ------------------------------------------------------------ geometri
+class Mesh:
+    def __init__(s): s.T, s.C, s.M = [], [], []
+    def add(s, tris, col, metal=0.1):
+        for t in tris:
+            s.T.append(t); s.C.append(col); s.M.append(metal)
+    def arrays(s): return np.array(s.T, float), np.array(s.C, float), np.array(s.M, float)
+
+def quad(a,b,c,d): return [[a,b,c],[a,c,d]]
+
+def box(m, c, size, col, metal=0.1, R=None):
+    hx,hy,hz = np.array(size)/2
+    P = np.array([[x,y,z] for x in (-hx,hx) for y in (-hy,hy) for z in (-hz,hz)])
+    if R is not None: P = P @ R.T
+    P = P + np.array(c)
+    F = [(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)]
+    for f in F: m.add(quad(*[P[i] for i in f]), col, metal)
+
+def tube(m, a, b, r0, r1, col, seg=10, metal=0.1, squash=1.0, caps=True, cols=None):
+    a, b = np.array(a,float), np.array(b,float)
+    d = b-a; d /= np.linalg.norm(d)+1e-9
+    u = np.cross(d, [0,0,1.0] if abs(d[2]) < .9 else [1.0,0,0]); u /= np.linalg.norm(u)
+    v = np.cross(d,u)
+    ang = np.linspace(0, 2*np.pi, seg, endpoint=False)
+    ring = lambda p, r: [p + r*(np.cos(t)*u + np.sin(t)*v*squash) for t in ang]
+    A, B = ring(a,r0), ring(b,r1)
+    for i in range(seg):
+        j = (i+1)%seg
+        m.add(quad(A[i],A[j],B[j],B[i]), cols() if cols else col, metal)
+    if caps:
+        for p, R, r, sign in ((a,A,r0,-1),(b,B,r1,1)):
+            tip = p + d*sign*r*0.6
+            for i in range(seg): m.add([[R[i], R[(i+1)%seg], tip]], col, metal)
+
+def chain(m, pts, radii, col, seg=8, cols=None):
+    for i in range(len(pts)-1):
+        tube(m, pts[i], pts[i+1], radii[i], radii[i+1], col, seg, cols=cols)
+
+def ball(m, c, r, col, seg=12, metal=0.1, scale=(1,1,1), lat0=-np.pi/2):
+    c = np.array(c,float); sc = np.array(scale,float)
+    lats = np.linspace(lat0, np.pi/2, 7); lons = np.linspace(0, 2*np.pi, seg+1)
+    p = lambda la,lo: c + r*sc*np.array([np.cos(la)*np.cos(lo), np.sin(la), np.cos(la)*np.sin(lo)])
+    for i in range(len(lats)-1):
+        for j in range(seg):
+            m.add(quad(p(lats[i],lons[j]), p(lats[i],lons[j+1]), p(lats[i+1],lons[j+1]), p(lats[i+1],lons[j])), col, metal)
+
+# ------------------------------------------------------------ senjata
+def gun_data(i):
+    name, grip, fore, muzzle, scale, kind = GUNS[i]
+    V,T,C,N = load(f'{OBJ}/{name}.obj')
+    lo,hi = V.min(0), V.max(0); ctr = (lo+hi)/2
+    s = min(630*0.94/(hi[0]-lo[0]), 255*0.9/(hi[1]-lo[1]))
+    to3 = lambda p: np.array([(p[0]-315)/s + ctr[0], -(p[1]-127.5)/s + ctr[1], ctr[2]])
+    metal = np.array([0.8 if ('Metal' in n or 'Black' in n) else 0.15 for n in N])
+    return V, T, C*1.0, metal, to3(grip), to3(fore), to3(muzzle), scale, kind
+
+def rot_y(a): c,s=np.cos(a),np.sin(a); return np.array([[c,0,s],[0,1,0],[-s,0,c]])
+def rot_x(a): c,s=np.cos(a),np.sin(a); return np.array([[1,0,0],[0,c,-s],[0,s,c]])
+def rot_z(a): c,s=np.cos(a),np.sin(a); return np.array([[c,-s,0],[s,c,0],[0,0,1]])
+BASE = np.array([[0,0,1.0],[0,1,0],[-1,0,0]])  # model +X (moncong) -> pandangan -Z
+
+# ------------------------------------------------------------ tangan
+GLOVE = [0.030,0.032,0.036]; PAD = [0.085,0.09,0.10]; CUFF = [0.012,0.013,0.015]
+CAMO = [[0.09,0.11,0.055],[0.16,0.15,0.09],[0.045,0.06,0.035],[0.11,0.095,0.055]]
+def camo(): return CAMO[rng.integers(0,4)]
+
+def arm(m, wrist, elbow):
+    w, e = np.array(wrist), np.array(elbow)
+    a = w + (e-w)*0.08; b = w + (e-w)*0.2
+    tube(m, w, a, .030, .034, GLOVE)
+    tube(m, a, b, .040, .041, CUFF)
+    pts = [b + (e-b)*k for k in (0,.2,.4,.6,.8,1.0)]
+    chain(m, pts, [.040,.047,.051,.056,.062,.068], CAMO[0], seg=14, cols=camo)
+
+def trigger_hand(m, P):
+    """P(f,u,r) -> ruang pandang; titik nol di pegangan."""
+    for k,u in enumerate((0.0,-0.022,-0.044)):
+        chain(m, [P(-.012,u,.034), P(.030,u-.004,.030), P(.040,u-.008,-.002), P(.018,u-.010,-.028)], [.0145,.0135,.0125,.011], GLOVE)
+        ball(m, P(.030,u-.004,.036), .0095, PAD, 8)
+    chain(m, [P(-.014,.026,.032), P(.028,.040,.028), P(.066,.038,.016)], [.0145,.012,.010], GLOVE)
+    chain(m, [P(-.034,.006,.010), P(-.016,.034,-.022), P(.026,.040,-.026)], [.018,.014,.011], GLOVE)
+    chain(m, [P(-.020,.016,.024), P(-.030,-.030,.028), P(-.038,-.062,.024)], [.028,.034,.030], GLOVE, 12)
+    ball(m, P(-.022,-.004,.050), .017, PAD, 10, scale=(1,1.3,.6))
+    arm(m, P(-.045,-.040,.030), P(-.30,-.24,.17))
+
+def guard_hand(m, P):
+    for k,f in enumerate((-.036,-.012,.012,.036)):
+        chain(m, [P(f,-.020,-.036), P(f,-.047,-.004), P(f,-.030,.034), P(f,.004,.038)], [.0145,.0135,.0125,.010], GLOVE)
+        ball(m, P(f,-.047,-.010), .009, PAD, 8)
+    chain(m, [P(-.050,-.026,-.034), P(-.006,.006,-.040), P(.040,.016,-.032)], [.019,.015,.011], GLOVE)
+    chain(m, [P(-.056,-.040,-.026), P(.030,-.040,-.022)], [.030,.026], GLOVE, 12)
+    arm(m, P(-.062,-.048,-.034), P(-.24,-.30,-.22))
+
+def cup_hand(m, P):
+    for k,u in enumerate((-.012,-.034,-.056)):
+        chain(m, [P(.004,u,-.046), P(.050,u,-.022), P(.054,u-.004,.022), P(.034,u-.006,.046)], [.0145,.0135,.0125,.010], GLOVE)
+    chain(m, [P(-.030,-.004,-.034), P(.020,.010,-.040), P(.062,.012,-.032)], [.018,.014,.011], GLOVE)
+    chain(m, [P(-.010,-.020,-.040), P(-.028,-.062,-.040)], [.030,.030], GLOVE, 12)
+    arm(m, P(-.040,-.060,-.046), P(-.26,-.28,-.20))
+
+# ------------------------------------------------------------ proyeksi
+def render_view(tris, cols, metal, W, H, f, ss=2, near=0.12):
+    """tris di ruang pandang (kamera menghadap -Z)."""
+    col = shade(tris, cols, metal, np.zeros(3))
+    z = -tris[:,:,2]
+    keep = (z > near).all(1)
+    t, col, z = tris[keep], col[keep], z[keep]
+    px = (W/2 + f*t[:,:,0]/z)*ss
+    py = (H/2 - f*t[:,:,1]/z)*ss
+    img = np.zeros((H*ss, W*ss, 4)); zb = np.full((H*ss,W*ss), -1e18)
+    raster(img, zb, np.stack([px,py],2), 1.0/z, np.repeat(col[:,None,:],3,1))
+    im = Image.fromarray((np.clip(img,0,1)*255).astype(np.uint8), 'RGBA')
+    return im.resize((W,H), Image.LANCZOS)
+
+FW, FH, FF = 960, 540, 519.0
+
+def first_person(i, ads=False):
+    V,T,C,metal,grip,fore,muzzle,scale,kind = gun_data(i)
+    pistol = kind == 'pistol'
+    if ads:
+        R = BASE
+        top = (V[:,1].max() - grip[1]) * scale
+        G = np.array([0.0, -top - 0.006, -0.62 if pistol else -0.50])
+    else:
+        yaw = np.radians(7 if pistol else 11)
+        R = rot_y(yaw) @ rot_x(np.radians(2.5)) @ BASE
+        G = np.array([0.17,-0.245,-0.72]) if pistol else np.array([0.27,-0.305,-0.79])
+        if i == 7: G += [0.0, 0.0, -0.04]
+    world = lambda p: (np.asarray(p)-grip)*scale @ R.T + G
+    gm = Mesh()
+    gm.add(world(V)[T], [0,0,0])
+    tris, cols, mt = world(V)[T], C, metal
+    hands = Mesh()
+    def frame(origin):
+        fwd = R @ np.array([1.0,0,0]); up = R @ np.array([0,1.0,0]); right = R @ np.array([0,0,1.0])
+        return lambda f,u,r: origin + fwd*f + up*u + right*r
+    trigger_hand(hands, frame(G))
+    if kind == 'pistol': cup_hand(hands, frame(G))
+    elif kind == 'vgrip': trigger_hand_mirror(hands, frame(world(fore)))
+    else: guard_hand(hands, frame(world(fore)))
+    ht, hc, hm = hands.arrays()
+    im = render_view(np.concatenate([tris,ht]), np.concatenate([cols,hc]), np.concatenate([mt,hm]), FW, FH, FF)
+    m = world(muzzle)
+    mz = (FW/2 + FF*m[0]/-m[2], FH/2 - FF*m[1]/-m[2])
+    return im, mz
+
+def trigger_hand_mirror(m, P):
+    for k,u in enumerate((0.012,-0.012,-0.036)):
+        chain(m, [P(-.012,u,-.034), P(.028,u,-.026), P(.034,u-.004,.006), P(.012,u-.006,.030)], [.0145,.0135,.0125,.010], GLOVE)
+    chain(m, [P(-.028,.010,-.012), P(-.012,.040,.014), P(.024,.044,.018)], [.018,.014,.011], GLOVE)
+    chain(m, [P(-.022,.014,-.028), P(-.032,-.040,-.030)], [.030,.030], GLOVE, 12)
+    arm(m, P(-.044,-.040,-.038), P(-.22,-.30,-.24))
+
+def with_shadow(im, blur=6, off=5, a=0.45):
+    sh = Image.new('RGBA', im.size, (0,0,0,0))
+    mask = im.split()[3].point(lambda v: int(v*a))
+    sh.paste((0,0,0,255), (off,off), mask)
+    sh = sh.filter(ImageFilter.GaussianBlur(blur))
+    sh.alpha_composite(im)
+    return sh
+
+def side_view(i, w=440, h=180, ss=3):
+    V,T,C,metal,*_ = gun_data(i)
+    lo,hi = V.min(0), V.max(0); ctr=(lo+hi)/2
+    s = min(w*0.92/(hi[0]-lo[0]), h*0.86/(hi[1]-lo[1]))*ss
+    cam = V-ctr
+    cam2 = cam @ (rot_x(np.radians(9)) @ rot_y(np.radians(-14))).T
+    col = shade(cam2[T], C*1.25, metal, np.array([0,0,100.0]))
+    P = np.stack([cam2[:,0]*s + w*ss/2, -cam2[:,1]*s + h*ss/2],1)
+    img = np.zeros((h*ss,w*ss,4)); zb = np.full((h*ss,w*ss), -1e18)
+    raster(img, zb, P[T], cam2[:,2][T], np.repeat(col[:,None,:],3,1))
+    im = Image.fromarray((np.clip(img,0,1)*255).astype(np.uint8),'RGBA').resize((w,h), Image.LANCZOS)
+    return with_shadow(im)
+
+# ------------------------------------------------------------ operator
+PLAYERS = ['#FF8A1F','#35D0E8','#42D67A','#F0434F','#B57BFF','#FFC940']
+def lin(hexs): return [(int(hexs[i:i+2],16)/255)**2.2 for i in (1,3,5)]
+
+def operator(color, gun):
+    """Tentara berdiri (meter), menghadap +Z, memegang senjata menyilang di dada."""
+    c = [x*0.72 for x in lin(PLAYERS[color])]; dark = [x*0.45 for x in c]
+    pants = [0.035,0.043,0.055]; shirt = [0.055,0.066,0.085]; black=[0.012,0.013,0.016]; skin=[0.42,0.23,0.13]
+    m = Mesh()
+    SUIT = [[0.038,0.050,0.040],[0.072,0.072,0.052],[0.022,0.030,0.028],[0.050,0.058,0.066]]
+    suit = lambda: SUIT[rng.integers(0,4)]
+    for sx in (-1,1):
+        box(m, (sx*.15,.055,.04), (.13,.11,.27), black)
+        chain(m, [(sx*.15,.10,0), (sx*.13,.50,.02), (sx*.10,.93,0)], [.078,.092,.112], pants, 12, cols=suit)
+        box(m, (sx*.135,.50,.085), (.11,.13,.05), black)
+        box(m, (sx*.215,.72,.0), (.05,.18,.13), dark)
+    tube(m, (0,.88,0), (0,1.00,0), .165,.158, black, 14, squash=.68)
+    tube(m, (0,.98,0), (0,1.28,0), .150,.185, shirt, 14, squash=.66, cols=suit)
+    tube(m, (0,1.28,0), (0,1.47,0), .185,.205, shirt, 14, squash=.62, cols=suit)
+    box(m, (0,1.27,.105), (.29,.33,.07), c, .2)
+    box(m, (0,1.27,-.105), (.29,.33,.07), dark)
+    for k in (-1,0,1): box(m, (k*.092,1.13,.157), (.078,.11,.05), dark)
+    box(m, (-.07,1.37,.147), (.09,.06,.012), black)
+    for sx in (-1,1):
+        box(m, (sx*.11,1.45,.07), (.055,.08,.12), black)
+        ball(m, (sx*.225,1.42,0), .085, c, 12, .2)
+    tube(m, (0,1.45,0), (0,1.56,0), .055,.055, skin)
+    ball(m, (0,1.645,.005), .108, skin, 16, scale=(.95,1.08,1))
+    ball(m, (0,1.675,-.005), .132, shirt, 18, .2, lat0=-0.08)
+    tube(m, (0,1.668,-.005), (0,1.694,-.005), .135,.134, black, 18, caps=False)
+    box(m, (0,1.655,.108), (.19,.055,.03), c, 1.0)
+    box(m, (0,1.592,.085), (.12,.075,.05), black)
+    for sx in (-1,1): ball(m, (sx*.118,1.64,0), .046, black, 10)
+    # senjata menyilang di depan dada
+    V,T,C,metal,grip,fore,muzzle,scale,kind = gun_data(gun)
+    short = kind == 'pistol'
+    R = rot_z(np.radians(24)) @ rot_y(np.radians(12))
+    G = np.array([-.10,1.10,.26]) if not short else np.array([-.06,1.16,.30])
+    world = lambda p: (np.asarray(p)-grip)*scale*1.05 @ R.T + G
+    m.T.extend(world(V)[T]); m.C.extend(C); m.M.extend(metal)
+    F = world(fore) if not short else G + np.array([.05,-.02,0])
+    for sh, hand, elbow in (((-.235,1.40,0), G, (-.36,1.11,.06)), ((.235,1.40,0), F, (.36,1.14,.10))):
+        chain(m, [sh, elbow], [.084,.064], shirt, 12, cols=suit)
+        chain(m, [elbow, np.asarray(hand)+[0,-.02,-.02]], [.064,.044], shirt, 12, cols=suit)
+        tube(m, np.asarray(elbow)+[0,.0,0], np.asarray(elbow)+(np.asarray(hand)-elbow)*.22, .062,.060, black)
+        ball(m, np.asarray(hand)+[0,-.01,.012], .050, black, 12)
+    tris, cols, mt = m.arrays()
+    turn = rot_y(np.radians(-16))
+    cam_h, dist = 0.93, 4.0
+    view = tris @ turn.T - np.array([0,cam_h,dist])
+    W,H = 300,440
+    f = (H*0.93)*dist/1.86
+    im = render_view(view, cols*1.15, mt, W, H, f)
+    feet = H/2 + f*cam_h/dist
+    return im, feet
+
+# ------------------------------------------------------------ latar gudang
+def warehouse():
+    m = Mesh()
+    def jit(c, k=0.12): return [x*(1+rng.uniform(-k,k)) for x in c]
+    for ix in range(-9,9):
+        for iz in range(0,13):
+            x0,z0 = ix*1.2, -2.0-iz*1.2
+            m.add(quad((x0,0,z0),(x0+1.18,0,z0),(x0+1.18,0,z0-1.18),(x0,0,z0-1.18)), jit([0.055,0.058,0.066]), .25)
+    for i in range(-30,30):
+        box(m, (i*0.42, 2.6, -15.0 - (i%2)*0.07), (0.42,5.4,0.1), [0.040,0.052,0.070] if i%2 else [0.030,0.040,0.055])
+    def container(c, col, yaw, L=4.6):
+        R = rot_y(yaw)
+        box(m, c, (L,2.2,2.0), col, .2, R)
+        for k in np.arange(-L/2+.2, L/2-.1, .3):
+            box(m, np.array(c)+R@np.array([k,0,1.03]), (.11,2.0,.06), [x*0.7 for x in col], .2, R)
+        for y in (-1.05,1.05): box(m, np.array(c)+R@np.array([0,y,1.04]), (L,.12,.09), [x*0.45 for x in col], .3, R)
+    container((-6.0,1.1,-10.0), [0.30,0.085,0.020], 0.42)
+    container((6.3,1.1,-10.6), [0.015,0.13,0.17], -0.40)
+    container((6.6,3.32,-11.0), [0.07,0.09,0.11], -0.30, 3.6)
+    def crate(c, s, yaw):
+        R = rot_y(yaw); c=np.array(c,float)
+        box(m, c, (s,s,s), jit([0.17,0.10,0.040]), .1, R)
+        for a in (-1,1):
+            box(m, c+R@np.array([a*s*.44,0,s*.51]), (s*.1,s,.02), [0.08,0.045,0.018], .1, R)
+            box(m, c+R@np.array([0,a*s*.44,s*.51]), (s,s*.1,.025), [0.08,0.045,0.018], .1, R)
+    crate((-3.6,.4,-7.0), .8, .3); crate((-3.0,.3,-6.2), .6, -.2); crate((-3.55,1.1,-7.05), .6, .5)
+    crate((3.9,.45,-7.4), .9, -.35); crate((-1.9,.45,-12.5), .9, .1); crate((-1.0,.45,-12.6), .9, -.05)
+    for x,z,col in ((3.2,-6.3,[0.02,0.07,0.04]), (4.7,-6.6,[0.25,0.03,0.02]), (1.6,-12.0,[0.03,0.05,0.09]), (2.3,-12.4,[0.03,0.05,0.09])):
+        tube(m, (x,0,z), (x,.95,z), .32,.32, col, 16, .4)
+        for y in (.25,.68,.94): tube(m, (x,y,z), (x,y+.04,z), .34,.34, [c*.5 for c in col], 16, .5, caps=False)
+    for row in range(3):
+        for k in range(-3+row%2, 3):
+            ball(m, (-0.2+k*.52+row*.1, .12+row*.19, -13.6), .2, jit([0.14,0.12,0.075],.2), 10, scale=(1.4,.6,.9))
+    for x in (-3.0,0.0,3.0):
+        box(m, (x,4.05,-9.0), (.03,1.0,.03), [0.01]*3)
+        tube(m, (x,3.45,-9.0), (x,3.65,-9.0), .34,.12, [0.02,0.022,0.028], 16, .5)
+    tris, cols, mt = m.arrays()
+    cam = np.array([0,1.75,0])
+    view = (tris - cam) @ rot_x(np.radians(3.5)).T
+    W,H = 1280,720
+    im = render_view(view, cols, mt, W, H, 720.0, ss=1, near=.5)
+    base = Image.new('RGBA', (W,H), (13,18,27,255)); base.alpha_composite(im)
+    a = np.asarray(base.convert('RGB'), float)/255
+    yy,xx = np.mgrid[0:H,0:W]
+    glow = np.zeros((H,W,3))
+    for lx in (-3.0,0.0,3.0):
+        v = rot_x(np.radians(3.5)) @ (np.array([lx,3.45,-9.0])-cam)
+        sx, sy = W/2 + 720*v[0]/-v[2], H/2 - 720*v[1]/-v[2]
+        d = np.clip(yy-sy, 0, None)
+        cone = np.exp(-((xx-sx)/(18+d*0.42))**2) * np.clip(1-d/470,0,1) * (yy>sy)
+        glow += cone[...,None]*np.array([1.0,0.72,0.40])*0.17
+        glow += np.exp(-(((xx-sx)/22.0)**2 + ((yy-sy-3)/7.0)**2))[...,None]*np.array([1.0,0.86,0.6])
+        pool = np.exp(-(((xx-sx)/170.0)**2 + ((yy-520)/60.0)**2))
+        a *= 1 + pool[...,None]*np.array([0.55,0.40,0.22])
+    a = a + glow*(1-a*0.5)
+    vig = 1 - 0.55*np.clip((((xx-W/2)/(W*0.62))**2 + ((yy-H/2)/(H*0.70))**2),0,1)
+    a *= vig[...,None]
+    a += rng.normal(0,0.008,(H,W,1))
+    out = Image.fromarray((np.clip(a,0,1)*255).astype(np.uint8), 'RGB')
+    return out.filter(ImageFilter.GaussianBlur(0.8))
+
+if __name__ == '__main__':
+    what = sys.argv[3:] or ['fp','side','op','bg']
+    meta = {}
+    for i in range(10):
+        if 'fp' in what:
+            for ads in (False, True):
+                im, mz = first_person(i, ads)
+                box_ = im.getbbox()
+                name = f'{"ads" if ads else "fp"}_{i}'
+                im.crop(box_).save(f'{OUT}/{name}.webp', quality=92, method=4)
+                meta[name] = [box_[0], box_[1], round(float(mz[0])), round(float(mz[1]))]
+        if 'side' in what: side_view(i).save(f'{OUT}/side_{i}.webp', quality=92)
+        if 'op' in what:
+            for c in range(6):
+                im, feet = operator(c, i)
+                im.save(f'{OUT}/op_{c}_{i}.webp', quality=88)
+                meta['feet'] = round(float(feet))
+    if 'icon' in what:
+        ic = Image.new('RGBA', (192,192), (255,138,31,255))
+        from PIL import ImageDraw
+        ImageDraw.Draw(ic).polygon([(0,130),(192,62),(192,192),(0,192)], fill=(20,30,46,255))
+        g = side_view(4, 440, 180); g = g.crop(g.getbbox()).rotate(28, expand=True, resample=Image.BICUBIC)
+        g.thumbnail((182,182), Image.LANCZOS)
+        ic.alpha_composite(g, ((192-g.width)//2, (192-g.height)//2))
+        ic.save(f'{OUT}/ic_launcher.png')
+    if 'bg' in what: warehouse().save(f'{OUT}/bg.webp', quality=86)
+    print(json.dumps(meta))

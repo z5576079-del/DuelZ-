@@ -7,7 +7,7 @@ const val SHOTGUN = 3
 const val SNIPER = 4
 const val HEAVY = 5
 
-val CATEGORY = arrayOf("Pistol", "SMG", "Senapan", "Shotgun", "Penembak jitu", "Berat")
+val CATEGORY = arrayOf("Pistol", "SMG", "Senapan serbu", "Shotgun", "Penembak jitu", "Senapan mesin")
 
 /** cone = lebar sasaran dalam derajat; makin besar makin mudah kena. */
 class Gun(
@@ -19,16 +19,16 @@ class Gun(
 
 object Guns {
     val all = listOf(
-        Gun("Cobra", PISTOL, 18, 0.30f, 12, 1.1f, 7f, false, 0),
-        Gun("Kalajengking", PISTOL, 34, 0.55f, 7, 1.4f, 6f, false, 350),
-        Gun("Tawon", SMG, 9, 0.09f, 30, 1.6f, 8f, true, 0),
-        Gun("Belalang", SMG, 11, 0.10f, 36, 1.8f, 7.5f, true, 500),
-        Gun("Komodo", RIFLE, 15, 0.13f, 30, 2.0f, 6f, true, 0),
-        Gun("Garuda", RIFLE, 24, 0.20f, 22, 2.1f, 5f, true, 900),
-        Gun("Banteng", SHOTGUN, 55, 0.85f, 6, 2.4f, 13f, false, 450),
-        Gun("Badak", SHOTGUN, 40, 0.38f, 8, 2.8f, 12f, false, 1100),
-        Gun("Rajawali", SNIPER, 85, 1.40f, 4, 2.6f, 2.5f, false, 800),
-        Gun("Gajah", HEAVY, 70, 1.60f, 2, 3.2f, 16f, false, 1800)
+        Gun("M9", PISTOL, 18, 0.30f, 12, 1.1f, 7f, false, 0),
+        Gun("Revolver .44", PISTOL, 34, 0.55f, 7, 1.4f, 6f, false, 350),
+        Gun("MP5", SMG, 9, 0.09f, 30, 1.6f, 8f, true, 0),
+        Gun("MP7", SMG, 11, 0.10f, 36, 1.8f, 7.5f, true, 500),
+        Gun("M4A1", RIFLE, 15, 0.13f, 30, 2.0f, 6f, true, 0),
+        Gun("AK-47", RIFLE, 24, 0.20f, 22, 2.1f, 5f, true, 900),
+        Gun("M870", SHOTGUN, 55, 0.85f, 6, 2.4f, 13f, false, 450),
+        Gun("M1014", SHOTGUN, 40, 0.38f, 8, 2.8f, 12f, false, 1100),
+        Gun("L96", SNIPER, 85, 1.40f, 4, 2.6f, 2.5f, false, 800),
+        Gun("Bullpup LMG", HEAVY, 17, 0.09f, 60, 3.6f, 7.5f, true, 1800)
     )
 
     fun of(i: Int): Gun = all[i.coerceIn(0, all.size - 1)]
