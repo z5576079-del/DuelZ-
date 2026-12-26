@@ -759,8 +759,10 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
                 marks.remove(p.id)
                 say("${p.name} keluar")
                 sendLobby()
-                if (roster.size < 2 && screen == Screen.MATCH) finish()
-                else if (roster.size < 2 && (screen == Screen.MARK || screen == Screen.COUNTDOWN)) backToLobby()
+                // kalau tinggal satu pihak, perang tidak bisa lanjut
+                val oneSide = roster.values.map { team(it) }.distinct().size < 2
+                if (oneSide && screen == Screen.MATCH) finish()
+                else if (oneSide && (screen == Screen.MARK || screen == Screen.COUNTDOWN)) backToLobby()
                 else {
                     dropTarget()
                     checkAllMarked()

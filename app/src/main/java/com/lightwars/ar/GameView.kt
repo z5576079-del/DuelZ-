@@ -213,7 +213,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             }
             id == "howto" -> page = Page.HOWTO
             id == "settings" -> page = Page.SETTINGS
-            id == "name" -> prompt("Nama pemain", store.name, "Maksimal 12 huruf") { if (it.isNotBlank()) store.name = it }
+            id == "name" -> prompt("Nama pemain", store.name, "Maksimal 12 huruf", "Simpan") { if (it.isNotBlank()) store.name = it }
             id == "sound" -> store.sound = !store.sound
             id == "vibrate" -> store.vibrate = !store.vibrate
             id == "left" -> store.leftHanded = !store.leftHanded
@@ -230,7 +230,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             id == "secondary" -> {
                 if (store.primary == picked) session.say("Itu sudah senjata utama") else store.secondary = picked
             }
-            id == "code" -> prompt("Kode room atau IP", "", "ABCD atau 192.168.x.x") { session.joinByCode(it) }
+            id == "code" -> prompt("Kode room atau IP", "", "ABCD atau 192.168.x.x", "Gabung") { session.joinByCode(it) }
             id == "last" -> session.join(store.lastIp)
             id.startsWith("room") -> session.browse.live().getOrNull(id.removePrefix("room").toInt())?.let { session.join(it.ip) }
             id == "mode" -> session.toggleMode()
@@ -252,7 +252,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             .show()
     }
 
-    private fun prompt(title: String, initial: String, hint: String, onOk: (String) -> Unit) {
+    private fun prompt(title: String, initial: String, hint: String, ok: String, onOk: (String) -> Unit) {
         val input = EditText(context)
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         input.setText(initial)
@@ -261,7 +261,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         AlertDialog.Builder(context)
             .setTitle(title)
             .setView(input)
-            .setPositiveButton("Simpan") { _, _ -> onOk(input.text.toString()) }
+            .setPositiveButton(ok) { _, _ -> onOk(input.text.toString()) }
             .setNegativeButton("Batal", null)
             .show()
     }
