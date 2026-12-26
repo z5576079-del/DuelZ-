@@ -1,6 +1,7 @@
 package com.lightwars.ar
 
 import android.os.SystemClock
+import android.util.Log
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.pose.Pose
 import com.google.mlkit.vision.pose.PoseDetection
@@ -19,6 +20,7 @@ class Detector {
     private var client: PoseDetector? = null
     private var body: Body? = null
     private var seenAt = 0L
+    private var frames = 0
 
     var busy = false
         private set
@@ -36,12 +38,17 @@ class Detector {
             val iw = if (rotation % 180 == 0) w else h
             val ih = if (rotation % 180 == 0) h else w
             c.process(image)
-                .addOnSuccessListener { read(it, iw, ih) }
+                .addOnSuccessListener {
+                    if (++frames == 1 || frames == 20) Log.i("DuelZ", "deteksi jalan, bingkai $frames ukuran ${iw}x$ih")
+                    read(it, iw, ih)
+                }
+                .addOnFailureListener { Log.w("DuelZ", "deteksi gagal", it) }
                 .addOnCompleteListener {
                     busy = false
                     done()
                 }
         } catch (e: Exception) {
+            Log.w("DuelZ", "deteksi gagal", e)
             busy = false
             done()
         }

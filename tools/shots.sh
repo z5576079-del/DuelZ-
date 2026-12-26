@@ -9,5 +9,6 @@ for s in loading home armory skins lobby match ads fire sniper training result; 
   adb shell am start -W -n com.lightwars.ar/.MainActivity --es preview $s
   if [ $s = loading ]; then sleep 1; else sleep 6; fi
   adb exec-out screencap -p > shots/$s.png
+  if [ $s = match ]; then adb logcat -d -s DuelZ | tail -6; fi
 done
 adb logcat -d -s AndroidRuntime:E | tail -40

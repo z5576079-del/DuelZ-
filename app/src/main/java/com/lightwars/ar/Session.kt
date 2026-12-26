@@ -406,7 +406,7 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
     }
 
     /** Tinggi boneka dalam derajat pandangan. */
-    val dummyDeg = 34f
+    val dummyDeg = 23f
 
     /** 0 meleset, 1 badan, 2 kepala. Posisi dibaca dari gambar boneka (lihat tools/build_assets.py). */
     fun dummyHit(slack: Float): Int {

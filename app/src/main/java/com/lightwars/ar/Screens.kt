@@ -431,7 +431,7 @@ class Screens(private val v: GameView) {
         for ((i, r) in rows.withIndex()) {
             val y = 112f + i * 26f
             ui.fill(c, tx - 10f, y - 13f, 4f, 16f, Theme.player(r.color))
-            ui.text(c, r.name, tx, y, 14f, if (r.id == s.myId) Theme.orange else Theme.text, Theme.bold)
+            ui.text(c, if (r.id == s.myId) "Kamu" else r.name, tx, y, 14f, if (r.id == s.myId) Theme.orange else Theme.text, Theme.bold)
             ui.text(c, "${r.kills}", tx + 160f, y, 14f, Theme.text, Theme.bold, Paint.Align.RIGHT)
             ui.text(c, "${r.deaths}", tx + 224f, y, 14f, Theme.dim, Theme.bold, Paint.Align.RIGHT)
         }
