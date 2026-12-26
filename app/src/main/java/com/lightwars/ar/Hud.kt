@@ -147,7 +147,7 @@ class Hud(private val v: GameView) {
             val x = sx(m)
             val y = sy(m)
             val col = if (p.alive) Theme.player(p.color) else Theme.faint
-            if (x < 30f || x > w - 30f || y < 40f || y > h - 30f) {
+            if (x < 80f || x > w - 80f || y < 60f || y > h - 40f) {
                 val a = atan2(y - h / 2f, x - w / 2f)
                 val ex = w / 2f + cos(a) * (w / 2f - 120f)
                 val ey = h / 2f + sin(a) * (h / 2f - 66f)
@@ -353,7 +353,10 @@ class Hud(private val v: GameView) {
             ui.fill(c, ax + 7f, y + 1f, 18f, maxOf(1f, step - 2f), if (!filled) Theme.alpha(Theme.faint, 0.35f) else if (low) Theme.red else Theme.gold)
         }
         ui.hitArea("reload", ax - 8f, top - 28f, 48f, bh + 36f)
-        ui.text(c, g.name, mx(w - 140f), h - 96f, 12f, Theme.text, Theme.bold, if (left) Paint.Align.LEFT else Paint.Align.RIGHT)
+        val nw = ui.width(g.name, 13f) + 18f
+        val nx = if (left) mx(w - 140f) - 9f else w - 140f - nw + 9f
+        ui.cut(c, nx, h - 112f, nw, 22f, Theme.alpha(Theme.black, 0.65f))
+        ui.center(c, g.name, nx + nw / 2f, h - 96f, 13f, Theme.text)
     }
 
     private fun tagCard(c: Canvas) {

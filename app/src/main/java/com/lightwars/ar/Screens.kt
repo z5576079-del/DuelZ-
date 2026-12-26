@@ -293,7 +293,7 @@ class Screens(private val v: GameView) {
         val list = s.roster.values.toList()
         val slots = if (s.mode == Rules.FFA) maxOf(4, list.size) else 6
         val cw = (w - 28f) / slots
-        val feet = h - 120f
+        val feet = h - 124f
         val tall = minOf(feet - 68f, 190f)
         for (i in 0 until slots) {
             val x = 14f + cw * i + cw / 2f
@@ -324,7 +324,9 @@ class Screens(private val v: GameView) {
             !host && s.me?.ready == true -> "Menunggu host memulai"
             else -> "Sensor ${s.aim.label} dan kamera siap"
         }
-        ui.center(c, warn, w / 2f, h - 60f, 11f, if (!s.aim.available || camera != null) Theme.red else Theme.dim)
+        val ww = ui.width(warn, 12f) + 24f
+        ui.cut(c, w / 2f - ww / 2f, h - 73f, ww, 18f, Theme.alpha(Theme.black, 0.8f))
+        ui.center(c, warn, w / 2f, h - 60f, 12f, if (!s.aim.available || camera != null) Theme.red else Theme.text)
 
         // bilah bawah
         val by = h - 50f
@@ -353,7 +355,7 @@ class Screens(private val v: GameView) {
 
         val rows = s.rows
         val base = h - 62f
-        val heights = floatArrayOf(108f, 78f, 58f)
+        val heights = floatArrayOf(74f, 52f, 38f)
         val pos = floatArrayOf(0f, -118f, 118f)
         val left = w * 0.34f
         for (rank in 0 until minOf(3, rows.size)) {
@@ -365,7 +367,7 @@ class Screens(private val v: GameView) {
             ui.cut(c, x - 54f, base - hh, 108f, hh, Theme.panelHi, col)
             ui.center(c, "${rank + 1}", x, base - hh + 34f, 28f, col, Theme.title)
             val top = base - hh
-            val tall = minOf(92f, base - 108f - 76f).coerceAtLeast(64f)
+            val tall = minOf(150f, base - 74f - 88f).coerceAtLeast(70f)
             Avatar.draw(ui, c, x, top, tall, col, s.roster[r.id]?.gun ?: 4, v.time)
             ui.center(c, r.name, x, top - tall - 6f, 14f, Theme.text)
         }

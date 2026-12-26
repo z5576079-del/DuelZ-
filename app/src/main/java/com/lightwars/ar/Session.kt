@@ -52,6 +52,7 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
     private var triggerUsed = false
     var kick = 0f
     var shots = 0
+    private var previewMarks = 0f
     private var reloadStage = 0
     var hitT = 0f
     var headHit = false
@@ -641,9 +642,7 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
                 timeLeft = 154f
                 refill()
                 ammo[0] = 21
-                marks[1] = Mark(aim.yaw + 6f, aim.pitch + 1f)
-                marks[2] = Mark(aim.yaw - 19f, aim.pitch)
-                marks[3] = Mark(aim.yaw + 120f, aim.pitch)
+                previewMarks = 2.5f
                 if (name == "ads") scoped = true
                 if (name == "reload") reload()
                 pickupT = 999f
@@ -671,6 +670,14 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
         }
 
         noticeAge += dt
+        if (previewMarks > 0f) {
+            previewMarks -= dt
+            if (previewMarks <= 0f) {
+                marks[1] = Mark(aim.yaw + 4f, aim.pitch + 1f)
+                marks[2] = Mark(aim.yaw - 17f, aim.pitch)
+                marks[3] = Mark(aim.yaw + 120f, aim.pitch)
+            }
+        }
         kick = maxOf(0f, kick - dt * 8f)
         hitT = maxOf(0f, hitT - dt)
         hurtT = maxOf(0f, hurtT - dt)
