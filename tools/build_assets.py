@@ -1,8 +1,9 @@
 # Membuat semua gambar game dari model CC0 Quaternius. Pakai: python3 build_assets.py <folder OBJ> <res dir>
 import sys, os, json, numpy as np
 from PIL import Image, ImageFilter
+from scipy.ndimage import uniform_filter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from r3d import load, shade, raster, srgb
+from r3d import load, shade, raster, srgb, shade_smooth, noise3, occlusion
 
 OBJ, RES = sys.argv[1], sys.argv[2]
 OUT = os.path.join(RES, 'drawable-nodpi'); os.makedirs(OUT, exist_ok=True)
@@ -42,6 +43,7 @@ def box(m, c, size, col, metal=0.1, R=None):
 
 def tube(m, a, b, r0, r1, col, seg=10, metal=0.1, squash=1.0, caps=True, cols=None):
     a, b = np.array(a,float), np.array(b,float)
+    seg = max(seg, 8)*2
     d = b-a; d /= np.linalg.norm(d)+1e-9
     u = np.cross(d, [0,0,1.0] if abs(d[2]) < .9 else [1.0,0,0]); u /= np.linalg.norm(u)
     v = np.cross(d,u)
@@ -62,7 +64,8 @@ def chain(m, pts, radii, col, seg=8, cols=None):
 
 def ball(m, c, r, col, seg=12, metal=0.1, scale=(1,1,1), lat0=-np.pi/2):
     c = np.array(c,float); sc = np.array(scale,float)
-    lats = np.linspace(lat0, np.pi/2, 7); lons = np.linspace(0, 2*np.pi, seg+1)
+    seg = seg*2
+    lats = np.linspace(lat0, np.pi/2, 13); lons = np.linspace(0, 2*np.pi, seg+1)
     p = lambda la,lo: c + r*sc*np.array([np.cos(la)*np.cos(lo), np.sin(la), np.cos(la)*np.sin(lo)])
     for i in range(len(lats)-1):
         for j in range(seg):
@@ -166,18 +169,52 @@ def optic_mesh(kind, P, k=1.0):
     return m
 
 # ------------------------------------------------------------ proyeksi
-def render_view(tris, cols, metal, W, H, f, ss=2, near=0.12, flat=False):
-    """tris di ruang pandang (kamera menghadap -Z). flat = pakai warna apa adanya (untuk masker)."""
-    col = cols if flat else shade(tris, cols, metal, np.zeros(3))
+def render_view(tris, cols, metal, W, H, f, ss=2, near=0.12, flat=False, tex=None, ao=1.0, grain=0.05, accent=False):
+    """tris di ruang pandang (kamera menghadap -Z). flat = pakai warna apa adanya (untuk masker).
+    tex = (posisi model (n,3,3), tanda (n,3): loreng, warna pemain) untuk tekstur per piksel."""
     z = -tris[:,:,2]
     keep = (z > near).all(1)
+    col = np.repeat(cols[:,None,:],3,1) if flat else shade_smooth(tris, cols, metal, np.zeros(3))
     t, col, z = tris[keep], col[keep], z[keep]
     px = (W/2 + f*t[:,:,0]/z)*ss
     py = (H/2 - f*t[:,:,1]/z)*ss
-    img = np.zeros((H*ss, W*ss, 4)); zb = np.full((H*ss,W*ss), -1e18)
-    raster(img, zb, np.stack([px,py],2), 1.0/z, np.repeat(col[:,None,:],3,1))
-    im = Image.fromarray((np.clip(img,0,1)*255).astype(np.uint8), 'RGBA')
-    return im.resize((W,H), Image.LANCZOS)
+    P = np.stack([px,py],2)
+    def pass_(c):
+        img = np.zeros((H*ss, W*ss, 4)); zb = np.full((H*ss,W*ss), -1e18)
+        raster(img, zb, P, 1.0/z, c)
+        return img, zb
+    img, zb = pass_(col)
+    cover = img[:,:,3] > 0
+    mask = None
+    if not flat:
+        rgb = img[:,:,:3]
+        if tex is not None:
+            pos, flags = tex
+            where = pass_(pos[keep])[0][cover][:,:3]
+            fl = pass_(np.repeat(flags[keep][:,None,:],3,1))[0][cover][:,:3]
+            px_ = rgb[cover]
+            camo = fl[:,0] > 0.5
+            a = noise3(where, 14.0, 1) + 0.45*noise3(where, 41.0, 2)
+            b = noise3(where, 19.0, 3) + 0.35*noise3(where, 55.0, 4)
+            k = np.ones((len(px_),3))
+            k[camo & (a > 0.80)] = [1.30, 1.24, 1.00]
+            k[camo & (a < 0.62)] = [0.66, 0.72, 0.68]
+            k[camo & (b > 0.86)] = [1.12, 0.92, 0.72]
+            weave = 1 + (noise3(where, 260.0, 5)-0.5)*np.where(camo, 0.22, 0.12) + (noise3(where, 28.0, 6)-0.5)*0.16
+            rgb[cover] = np.clip(px_*k*weave[:,None], 0, 1)
+            if accent:
+                mask = np.zeros((H*ss, W*ss)); mask[cover] = np.clip(fl[:,1], 0, 1)
+        elif grain:
+            r = np.random.default_rng(11)
+            n = uniform_filter(r.random((H*ss, W*ss)), 2*ss)
+            rgb *= (1 + (n-0.5)*grain*4)[...,None]
+        if ao:
+            dark = occlusion(zb, cover, int(7*ss)|1, 0.035)*0.45 + occlusion(zb, cover, int(26*ss)|1, 0.12)*0.30
+            rgb *= (1 - dark*ao)[...,None]
+    out = Image.fromarray((np.clip(img,0,1)*255).astype(np.uint8), 'RGBA').resize((W,H), Image.LANCZOS)
+    if not accent: return out
+    m = np.asarray(Image.fromarray((mask*255).astype(np.uint8), 'L').resize((W,H), Image.LANCZOS), float)/255
+    return out, m
 
 FW, FH, FF = 960, 540, 519.0
 
@@ -224,7 +261,13 @@ def first_person(i, ads=False):
     C_ = [cols, hc] + [e[1] for e in extra]
     M_ = [mt, hm] + [e[2] for e in extra]
     all_t = np.concatenate(T_)
-    im = render_view(all_t, np.concatenate(C_), np.concatenate(M_), FW, FH, FF)
+    cols_ = np.concatenate(C_)
+    sleeve = np.zeros(len(all_t), bool)
+    hc_ = cols_[len(tris):len(tris)+len(ht)]
+    sleeve[len(tris):len(tris)+len(ht)] = np.any([np.all(np.isclose(hc_, c), axis=1) for c in CAMO], axis=0)
+    shaded = cols_.copy(); shaded[sleeve] = CAMO[0]
+    flags = np.stack([sleeve, sleeve*0, sleeve*0],1).astype(float)
+    im = render_view(all_t, shaded, np.concatenate(M_), FW, FH, FF, tex=(all_t, flags), ao=0.7)
     white = np.zeros((len(all_t),3)); white[:len(tris)] = 1.0
     cover = render_view(all_t, white, np.concatenate(M_), FW, FH, FF, flat=True)
     a = np.asarray(im, float); w = np.asarray(cover, float)[:,:,0]/255
@@ -256,10 +299,10 @@ def side_view(i, w=440, h=180, ss=3):
     s = min(w*0.92/(hi[0]-lo[0]), h*0.86/(hi[1]-lo[1]))*ss
     cam = V-ctr
     cam2 = cam @ (rot_x(np.radians(9)) @ rot_y(np.radians(-14))).T
-    col = shade(cam2[T], C*1.25, metal, np.array([0,0,100.0]))
+    col = shade_smooth(cam2[T], C*1.2, metal, np.array([0,0,100.0]))
     P = np.stack([cam2[:,0]*s + w*ss/2, -cam2[:,1]*s + h*ss/2],1)
     img = np.zeros((h*ss,w*ss,4)); zb = np.full((h*ss,w*ss), -1e18)
-    raster(img, zb, P[T], cam2[:,2][T], np.repeat(col[:,None,:],3,1))
+    raster(img, zb, P[T], cam2[:,2][T], col)
     im = Image.fromarray((np.clip(img,0,1)*255).astype(np.uint8),'RGBA').resize((w,h), Image.LANCZOS)
     return with_shadow(im)
 
@@ -267,59 +310,120 @@ def side_view(i, w=440, h=180, ss=3):
 PLAYERS = ['#FF8A1F','#35D0E8','#42D67A','#F0434F','#B57BFF','#FFC940']
 def lin(hexs): return [(int(hexs[i:i+2],16)/255)**2.2 for i in (1,3,5)]
 
-def operator(color, gun):
+ANGLES = 24
+OW, OH = 360, 528
+
+class Body(Mesh):
+    """Mesh dengan tanda per segitiga: 0 biasa, 1 kain loreng, 2 warna pemain."""
+    def __init__(s): super().__init__(); s.K = []; s.kind = 0
+    def add(s, tris, col, metal=0.1):
+        super().add(tris, col, metal); s.K.extend([s.kind]*len(tris))
+
+def operator(gun):
     """Tentara berdiri (meter), menghadap +Z, memegang senjata menyilang di dada."""
-    c = [x*0.72 for x in lin(PLAYERS[color])]; dark = [x*0.45 for x in c]
-    pants = [0.035,0.043,0.055]; shirt = [0.055,0.066,0.085]; black=[0.012,0.013,0.016]; skin=[0.42,0.23,0.13]
-    m = Mesh()
-    SUIT = [[0.038,0.050,0.040],[0.072,0.072,0.052],[0.022,0.030,0.028],[0.050,0.058,0.066]]
-    suit = lambda: SUIT[rng.integers(0,4)]
+    accent=[0.50,0.50,0.50]; accent2=[0.16,0.16,0.16]
+    suit=[0.060,0.066,0.040]; pant=[0.052,0.052,0.036]; black=[0.010,0.011,0.013]; webbing=[0.085,0.068,0.034]; skin=[0.36,0.20,0.12]
+    m = Body()
+    def use(kind): m.kind = kind
     for sx in (-1,1):
-        box(m, (sx*.15,.055,.04), (.13,.11,.27), black)
-        chain(m, [(sx*.15,.10,0), (sx*.13,.50,.02), (sx*.10,.93,0)], [.078,.092,.112], pants, 12, cols=suit)
-        box(m, (sx*.135,.50,.085), (.11,.13,.05), black)
-        box(m, (sx*.215,.72,.0), (.05,.18,.13), dark)
-    tube(m, (0,.88,0), (0,1.00,0), .165,.158, black, 14, squash=.68)
-    tube(m, (0,.98,0), (0,1.28,0), .150,.185, shirt, 14, squash=.66, cols=suit)
-    tube(m, (0,1.28,0), (0,1.47,0), .185,.205, shirt, 14, squash=.62, cols=suit)
-    box(m, (0,1.27,.105), (.29,.33,.07), c, .2)
-    box(m, (0,1.27,-.105), (.29,.33,.07), dark)
-    for k in (-1,0,1): box(m, (k*.092,1.13,.157), (.078,.11,.05), dark)
-    box(m, (-.07,1.37,.147), (.09,.06,.012), black)
+        use(0)
+        box(m, (sx*.15,.022,.045), (.128,.044,.25), black, .25)
+        ball(m, (sx*.15,.058,.075), .070, black, 12, .35, scale=(.95,.75,1.6))
+        tube(m, (sx*.15,.07,0), (sx*.148,.22,0), .082,.078, black, 12, .25, caps=False)
+        use(1)
+        chain(m, [(sx*.148,.20,0),(sx*.135,.36,.0),(sx*.128,.52,.02),(sx*.115,.72,.0),(sx*.098,.93,0)], [.074,.080,.082,.104,.112], pant, 12)
+        use(0)
+        ball(m, (sx*.13,.52,.075), .062, black, 10, .3, scale=(.95,1.15,.55))
+        box(m, (sx*.215,.70,.0), (.055,.17,.13), webbing)
+        box(m, (sx*.222,.775,.0), (.062,.03,.14), black)
+    use(1); tube(m, (0,.86,0), (0,1.00,0), .150,.160, pant, 14, squash=.70)
+    use(0); tube(m, (0,.965,0), (0,1.025,0), .172,.170, black, 14, .3, squash=.70, caps=False)
+    for k in (-.11,-.02,.09): box(m, (k,.975,.122), (.07,.085,.05), webbing)
+    use(1)
+    chain_r = [(.98,.155),(1.10,.160),(1.20,.176),(1.30,.195),(1.40,.205),(1.47,.175),(1.51,.085)]
+    for (y0,r0),(y1,r1) in zip(chain_r, chain_r[1:]): tube(m, (0,y0,0), (0,y1,0), r0,r1, suit, 16, squash=.64, caps=False)
+    use(0)
+    tube(m, (0,1.10,0), (0,1.34,0), .182,.207, black, 16, .2, squash=.70, caps=False)
+    use(2)
+    box(m, (0,1.27,.128), (.27,.27,.045), accent, .3)
+    box(m, (0,1.27,-.128), (.27,.30,.045), accent2, .3)
+    use(0)
+    for k in (-1,0,1):
+        box(m, (k*.088,1.145,.165), (.074,.115,.05), webbing)
+        box(m, (k*.088,1.20,.172), (.078,.028,.05), black)
+    box(m, (-.07,1.34,.156), (.085,.055,.012), black); box(m, (.075,1.34,.156), (.05,.07,.02), webbing)
+    # ransel dan radio
+    box(m, (0,1.22,-.215), (.25,.31,.13), webbing)
+    box(m, (0,1.14,-.29), (.19,.14,.05), [0.06,0.048,0.025])
+    for sx in (-1,1): tube(m, (sx*.10,1.38,-.22), (sx*.10,1.06,-.22), .045,.045, black, 10)
+    box(m, (.13,1.38,-.19), (.05,.14,.05), black, .4)
+    tube(m, (.13,1.44,-.19), (.15,1.74,-.20), .006,.004, black, 8, .4)
     for sx in (-1,1):
-        box(m, (sx*.11,1.45,.07), (.055,.08,.12), black)
-        ball(m, (sx*.225,1.42,0), .085, c, 12, .2)
-    tube(m, (0,1.45,0), (0,1.56,0), .055,.055, skin)
-    ball(m, (0,1.645,.005), .108, skin, 16, scale=(.95,1.08,1))
-    ball(m, (0,1.675,-.005), .132, shirt, 18, .2, lat0=-0.08)
-    tube(m, (0,1.668,-.005), (0,1.694,-.005), .135,.134, black, 18, caps=False)
-    box(m, (0,1.655,.108), (.19,.055,.03), c, 1.0)
-    box(m, (0,1.592,.085), (.12,.075,.05), black)
-    for sx in (-1,1): ball(m, (sx*.118,1.64,0), .046, black, 10)
+        use(0)
+        chain(m, [(sx*.10,1.20,.135),(sx*.12,1.43,.11),(sx*.13,1.50,0),(sx*.11,1.42,-.12)], [.022,.026,.028,.022], black, 8)
+        use(1); ball(m, (sx*.218,1.410,0), .080, suit, 12, scale=(1,.95,1.05))
+        use(2); tube(m, (sx*.232,1.365,0), (sx*.262,1.318,0), .083,.081, accent, 14, .35, squash=1.0, caps=False)
+    use(0); tube(m, (0,1.47,0), (0,1.55,.005), .072,.060, black, 14, caps=False)
+    ball(m, (0,1.645,.008), .100, skin, 16, scale=(.93,1.10,.98))
+    ball(m, (0,1.622,.020), .098, black, 16, scale=(.96,.82,.96))
+    for sx in (-1,1): ball(m, (sx*.034,1.668,.094), .012, skin, 8)
+    ball(m, (0,1.678,-.006), .128, suit, 18, .3, lat0=-0.05, scale=(1,.96,1.05))
+    ball(m, (0,1.645,-.030), .098, black, 16, scale=(1,1.0,.95))
+    tube(m, (0,1.672,-.006), (0,1.695,-.006), .134,.133, black, 18, .3, caps=False)
+    box(m, (0,1.758,.07), (.05,.022,.06), black, .4)
+    for sx in (-1,1):
+        ball(m, (sx*.042,1.716,.116), .033, [0.02,0.03,0.04], 10, 1.0, scale=(1.25,.8,.55))
+        ball(m, (sx*.112,1.635,-.005), .040, black, 10, .4, scale=(.65,1.15,1))
+    use(2); box(m, (0,1.752,-.01), (.03,.016,.17), accent, .4)
+    use(0)
     # senjata menyilang di depan dada
     V,T,C,metal,grip,fore,muzzle,scale,kind = gun_data(gun)
     short = kind == 'pistol'
     R = rot_z(np.radians(24)) @ rot_y(np.radians(12))
-    G = np.array([-.10,1.10,.26]) if not short else np.array([-.06,1.16,.30])
+    G = np.array([-.10,1.10,.27]) if not short else np.array([-.06,1.16,.31])
     world = lambda p: (np.asarray(p)-grip)*scale*1.05 @ R.T + G
-    m.T.extend(world(V)[T]); m.C.extend(C); m.M.extend(metal)
+    m.T.extend(world(V)[T]); m.C.extend(C); m.M.extend(metal); m.K.extend([0]*len(T))
     F = world(fore) if not short else G + np.array([.05,-.02,0])
-    for sh, hand, elbow in (((-.235,1.40,0), G, (-.36,1.11,.06)), ((.235,1.40,0), F, (.36,1.14,.10))):
-        chain(m, [sh, elbow], [.084,.064], shirt, 12, cols=suit)
-        chain(m, [elbow, np.asarray(hand)+[0,-.02,-.02]], [.064,.044], shirt, 12, cols=suit)
-        tube(m, np.asarray(elbow)+[0,.0,0], np.asarray(elbow)+(np.asarray(hand)-elbow)*.22, .062,.060, black)
-        ball(m, np.asarray(hand)+[0,-.01,.012], .050, black, 12)
+    for sh, hand, elbow in (((-.235,1.40,0), G, (-.37,1.11,.05)), ((.235,1.40,0), F, (.37,1.14,.09))):
+        sh, hand, elbow = np.array(sh), np.asarray(hand), np.array(elbow)
+        use(1)
+        chain(m, [sh, (sh+elbow)/2, elbow], [.082,.072,.060], suit, 12)
+        chain(m, [elbow, elbow+(hand-elbow)*.45+[0,-.012,-.015], hand+[0,-.02,-.02]], [.062,.056,.040], suit, 12)
+        use(0)
+        ball(m, elbow, .058, webbing, 10, scale=(1,.9,1))
+        ball(m, hand+[0,-.012,.014], .046, black, 12, scale=(1,.9,1.1))
+        for k in range(4):
+            a = hand + np.array([(k-1.5)*.020, -.008, .040])
+            chain(m, [a, a+[0,-.040,.012], a+[0,-.058,-.022]], [.013,.012,.010], black, 6)
     tris, cols, mt = m.arrays()
-    turn = rot_y(np.radians(-16))
+    kind_ = np.array(m.K)
+    flags = np.stack([kind_==1, kind_==2, np.zeros_like(kind_)],1).astype(float)
+    return tris, cols, mt, flags
+
+def operator_view(parts, angle):
+    tris, cols, mt, flags = parts
     cam_h, dist = 0.93, 4.0
-    view = tris @ turn.T - np.array([0,cam_h,dist])
-    W,H = 300,440
-    f = (H*0.93)*dist/1.86
-    im = render_view(view, cols*1.15, mt, W, H, f)
-    feet = H/2 + f*cam_h/dist
-    return im, feet
+    view = tris @ rot_y(np.radians(angle - 16)).T - np.array([0,cam_h,dist])
+    f = (OH*0.92)*dist/1.86
+    im, acc = render_view(view, cols*1.2, mt, OW, OH, f, tex=(tris, flags), accent=True)
+    a = np.asarray(im, float)
+    lum = np.clip((a[:,:,0]*.3 + a[:,:,1]*.59 + a[:,:,2]*.11)*1.5 + 14, 0, 255)
+    mask = Image.fromarray(np.dstack([lum,lum,lum,a[:,:,3]*acc]).astype(np.uint8), 'RGBA')
+    return im, mask, OH/2 + f*cam_h/dist
+
+def operator_job(job):
+    gun, k = job
+    im, mask, feet = operator_view(operator(gun), k*360/ANGLES)
+    im.save(f'{OUT}/op_{gun}_{k}.webp', quality=86, method=4)
+    mask.save(f'{OUT}/opc_{gun}_{k}.webp', quality=80, method=4)
+    return feet
 
 # ------------------------------------------------------------ boneka latihan
+def disc(m, c, r, col, n=40):
+    c = np.array(c, float); a = np.linspace(0, 2*np.pi, n+1)
+    p = lambda t: c + r*np.array([np.cos(t), np.sin(t), 0])
+    for i in range(n): m.add([[c, p(a[i]), p(a[i+1])]], col, .05)
+
 def dummy():
     m = Mesh()
     skin=[0.50,0.33,0.17]; dk=[0.20,0.12,0.06]; red=[0.45,0.02,0.015]; white=[0.75,0.73,0.68]; steel=[0.04,0.045,0.055]
@@ -335,9 +439,9 @@ def dummy():
     tube(m,(0,1.49,0),(0,1.57,0),.05,.05,dk,12)
     ball(m,(0,1.69,0),.13,skin,22,scale=(.92,1.08,.95))
     for r,c,z in ((.15,red,.132),(.11,white,.137),(.07,red,.142),(.032,white,.147)):
-        tube(m,(0,1.25,.05),(0,1.25,z),r,r,c,28)
+        disc(m,(0,1.25,z),r,c)
     for r,c,z in ((.050,white,.128),(.024,red,.133)):
-        tube(m,(0,1.70,.06),(0,1.70,z),r,r,c,20)
+        disc(m,(0,1.70,z),r,c)
     tris, cols, mt = m.arrays()
     view = tris - np.array([0,0.93,4.0])
     W,H = 300,600
@@ -387,7 +491,7 @@ def warehouse():
     cam = np.array([0,1.75,0])
     view = (tris - cam) @ rot_x(np.radians(3.5)).T
     W,H = 1280,720
-    im = render_view(view, cols, mt, W, H, 720.0, ss=1, near=.5)
+    im = render_view(view, cols, mt, W, H, 720.0, ss=2, near=.5, ao=0.3)
     base = Image.new('RGBA', (W,H), (13,18,27,255)); base.alpha_composite(im)
     a = np.asarray(base.convert('RGB'), float)/255
     yy,xx = np.mgrid[0:H,0:W]
@@ -421,11 +525,11 @@ if __name__ == '__main__':
                 mask.crop(box_).save(f'{OUT}/skin_{name}.webp', quality=86, method=4)
                 meta[name] = [box_[0], box_[1], round(float(mz[0])), round(float(mz[1]))]
         if 'side' in what: side_view(i).save(f'{OUT}/side_{i}.webp', quality=92)
-        if 'op' in what:
-            for c in range(6):
-                im, feet = operator(c, i)
-                im.save(f'{OUT}/op_{c}_{i}.webp', quality=88)
-                meta['feet'] = round(float(feet))
+    if 'op' in what:
+        from multiprocessing import Pool
+        with Pool(os.cpu_count()) as pool:
+            feet = pool.map(operator_job, [(g,k) for g in range(10) for k in range(ANGLES)])
+        meta['feet'] = round(float(feet[0]))
     if 'icon' in what:
         ic = Image.new('RGBA', (192,192), (255,138,31,255))
         from PIL import ImageDraw

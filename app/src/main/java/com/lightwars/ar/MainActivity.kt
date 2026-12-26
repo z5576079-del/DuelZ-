@@ -32,7 +32,7 @@ class MainActivity : Activity() {
 
         val store = Store(applicationContext)
         Theme.load(assets)
-        Art.init(resources)
+        Art.init(resources, packageName)
         sfx = Sfx(applicationContext, store)
         aim = AimSensor(applicationContext)
         session = Session(applicationContext, store, sfx, aim)
@@ -64,11 +64,13 @@ class MainActivity : Activity() {
         feed.stop()
         aim.stop()
         session.setTrigger(false)
+        sfx.pauseMusic()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        if (view.loading) sfx.resumeMusic()
         if (feed.visibility == View.VISIBLE) {
             feed.restart()
             aim.start()

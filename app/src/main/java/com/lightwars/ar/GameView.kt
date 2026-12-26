@@ -21,12 +21,24 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     var onNeedCamera: () -> Unit = {}
 
     companion object {
-        const val VERSION = "8.0"
-        private const val LOAD_TIME = 2.4f
+        const val VERSION = "9.0"
+        private const val LOAD_TIME = 10f
+        private const val ROOM_LOAD_TIME = 4f
         private const val VERSUS_TIME = 2.8f
     }
 
     private var versusAt = -99f
+    private var loadAt = 0f
+    private var loadDur = LOAD_TIME
+    var loading = true
+        private set
+
+    /** Sudut putar karaktermu di beranda dan lobi. */
+    var charYaw = 0f
+    private var spinVel = 0f
+    private var spinPointer = -1
+    private var spinX = 0f
+    private var spinMoved = 0f
     var page = Page.NONE
     var picked = store.primary
     var pickedSkin = 0
@@ -80,9 +92,11 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     fun preview(name: String) {
         if (name == "loading") return
         skipIntro = true
+        loading = false
         time = 10f
         when (name) {
             "home" -> {}
+            "homeback" -> charYaw = 150f
             "armory" -> page = Page.ARMORY
             "skins" -> {
                 page = Page.ARMORY
@@ -119,12 +133,28 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             }
         }
         if (session.screen != lastScreen) {
+            // layar loading sebelum masuk lobi room
+            if (session.screen == Screen.LOBBY && (lastScreen == Screen.HOME || lastScreen == Screen.BROWSE) && !skipIntro) startLoading(ROOM_LOAD_TIME)
+            else if (loading && session.screen != lastScreen && lastScreen == Screen.LOBBY) endLoading()
             if (session.screen == Screen.LOBBY) page = Page.NONE
             if ((session.screen == Screen.LOBBY || session.screen == Screen.TRAINING) && cameraProblem() != null) onNeedCamera()
             if (!battle) firePointer = -1
             if ((session.screen == Screen.MARK || (session.screen == Screen.COUNTDOWN && lastScreen == Screen.LOBBY)) && !skipIntro) versusAt = time
             lastScreen = session.screen
         }
+    }
+
+    private fun startLoading(seconds: Float) {
+        loading = true
+        loadAt = time
+        loadDur = seconds
+    }
+
+    private fun endLoading() {
+        loading = false
+        sfx.stopMusic()
+        born.clear()
+        enter = 0f
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -143,11 +173,19 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         }
         enter = min(1f, enter + dt / 0.25f)
 
+        if (!dragging) {
+            charYaw = (charYaw + spinVel * dt) % 360f
+            spinVel *= kotlin.math.exp(-3f * dt)
+        }
+        // tahan sebentar di 100 persen
+        if (loading && time - loadAt > loadDur + 0.5f) endLoading()
+
         canvas.save()
         canvas.scale(d, d)
         ui.hits.clear()
-        if (time < LOAD_TIME) {
-            screens.loading(canvas, Ease.out(time / (LOAD_TIME - 0.2f)))
+        if (loading) {
+            sfx.startMusic()
+            screens.loading(canvas, ((time - loadAt) / loadDur).coerceIn(0f, 1f))
         } else when (session.screen) {
             Screen.HOME, Screen.LOBBY -> when (page) {
                 Page.ARMORY -> screens.armory(canvas)
@@ -168,7 +206,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             ui.poly(canvas, floatArrayOf(-40f, 0f, W / 2f - gap + 20f, 0f, W / 2f - gap - 20f, H, -40f, H), Theme.panelHi)
             ui.poly(canvas, floatArrayOf(W / 2f + gap + 20f, 0f, W + 40f, 0f, W + 40f, H, W / 2f + gap - 20f, H), Theme.panelHi)
         }
-        if (session.connecting && time >= LOAD_TIME) screens.connecting(canvas)
+        if (session.connecting && !loading) screens.connecting(canvas)
         drawNotice(canvas)
         canvas.restore()
         postInvalidateOnAnimation()
@@ -186,6 +224,8 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
 
     // ------------------------------------------------------------ sentuhan
 
+    private val dragging get() = spinPointer != -1
+
     private fun hitAt(x: Float, y: Float): Hit? = ui.hits.lastOrNull { x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + it.h }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -196,6 +236,13 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val hit = hitAt(x, y) ?: return true
+                if (hit.id == "spin") {
+                    spinPointer = pid
+                    spinX = x
+                    spinMoved = 0f
+                    spinVel = 0f
+                    return true
+                }
                 if ((session.screen == Screen.MATCH || session.screen == Screen.TRAINING) && hit.id != "leave" && hit.id != "back") {
                     // kontrol perang bereaksi saat disentuh
                     when (hit.id) {
@@ -222,7 +269,23 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
                     sfx.buzz(8)
                 }
             }
+            MotionEvent.ACTION_MOVE -> {
+                val at = e.findPointerIndex(spinPointer)
+                if (spinPointer != -1 && at >= 0) {
+                    val nx = e.getX(at) / d
+                    val turn = (nx - spinX) * 1.1f
+                    spinX = nx
+                    spinMoved += kotlin.math.abs(turn)
+                    charYaw = (charYaw + turn) % 360f
+                    spinVel = (turn / maxOf(dt, 0.008f)).coerceIn(-720f, 720f)
+                }
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (pid == spinPointer) {
+                    spinPointer = -1
+                    // ketukan tanpa geser di beranda membuka gudang senjata
+                    if (spinMoved < 8f && session.screen == Screen.HOME) click("armory")
+                }
                 if (pid == firePointer) {
                     firePointer = -1
                     session.setTrigger(false)
@@ -237,6 +300,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             MotionEvent.ACTION_CANCEL -> {
                 firePointer = -1
                 pressPointer = -1
+                spinPointer = -1
                 ui.pressed = null
                 session.setTrigger(false)
             }
@@ -246,6 +310,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
 
     private fun click(id: String) {
         when {
+            id == "skip" -> endLoading()
             id == "back" -> back()
             id == "cancel" -> {
                 session.leave(false)
@@ -329,6 +394,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
 
     private fun back() {
         when {
+            loading -> endLoading()
             page != Page.NONE -> page = Page.NONE
             session.connecting -> {
                 session.leave(false)
@@ -343,7 +409,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
 
     /** true = biarkan sistem menutup aplikasi. */
     fun onBack(): Boolean {
-        if (session.screen == Screen.HOME && page == Page.NONE) return true
+        if (!loading && session.screen == Screen.HOME && page == Page.NONE) return true
         back()
         return false
     }

@@ -36,37 +36,56 @@ class Screens(private val v: GameView) {
         ui.text(c, "Z", zx, y, size * 1.14f, Theme.orange, Theme.title)
     }
 
+    /** p = kemajuan 0..1. Angka naik per sepuluh. */
     fun loading(c: Canvas, p: Float) {
-        background(c)
+        background(c, 0.2f)
         val w = v.W
         val h = v.H
-        for (i in 0 until 3) {
-            val t = Ease.back(v.appear("load$i", i * 0.18f, 0.5f))
-            val x = w * 0.66f + (i - 1) * 84f
-            val y = h * 0.78f + if (i == 1) 10f else -4f
-            Avatar.draw(ui, c, x + (1f - t) * w * 0.5f, y, if (i == 1) h * 0.56f else h * 0.46f,
-                Theme.player(i), intArrayOf(6, 4, 8)[i], v.time)
+        val step = (p * 10f).toInt().coerceIn(0, 10)
+
+        // bara api naik pelan
+        for (i in 0 until 40) {
+            val t = (v.time * (0.05f + (i % 7) * 0.012f) + i * 0.137f) % 1f
+            val x = w * ((i * 0.618f) % 1f) + sin(v.time + i) * 14f
+            ui.circle(c, x, h * (1f - t), 1f + (i % 3), Theme.alpha(Theme.orange, 0.7f * (1f - t)))
         }
-        logo(c, 34f, h * 0.42f, 66f)
-        ui.text(c, "Perang senjata kamera bareng teman", 38f, h * 0.42f + 26f, 14f, Theme.dim)
+
+        // operator berputar di panggung
+        val enter = Ease.out(v.appear("load", 0f, 0.8f))
+        val ox = w * 0.68f + (1f - enter) * 160f
+        Avatar.pad(ui, c, ox, h - 62f, 220f, Theme.orange, true)
+        Avatar.draw(ui, c, ox, h - 62f, h * 0.76f, Theme.player(store.color), store.primary, v.time, angle = sin(v.time * 0.6f) * 55f)
+
+        logo(c, 34f, h * 0.34f, 74f)
+        ui.text(c, "Perang senjata kamera bareng teman", 38f, h * 0.34f + 28f, 15f, Theme.dim)
+
+        val tips = arrayOf("Bidik kepala: damage lebih besar.", "Rompi 20 koin menahan 50 damage.",
+            "Geser karakter untuk memutarnya.", "Coba skin baru di gudang senjata.")
+        ui.text(c, tips[(v.time / 2.5f).toInt() % tips.size], 38f, h * 0.34f + 62f, 13f, Theme.text, Theme.body)
+
+        ui.text(c, "${step * 10}%", 34f, h - 56f, 64f, Theme.text, Theme.title)
+        val label = when {
+            step < 3 -> "Menyiapkan suara"
+            step < 6 -> "Mengisi gudang senjata"
+            step < 9 -> "Menyalakan kamera dan sensor"
+            step < 10 -> "Hampir siap"
+            else -> "Siap tempur"
+        }
+        ui.text(c, label, 184f, h - 58f, 15f, Theme.orange, Theme.bold)
 
         val bw = w - 68f
         val y = h - 40f
-        val step = when {
-            p < 0.3f -> "Menyiapkan suara"
-            p < 0.6f -> "Mengisi gudang senjata"
-            p < 0.9f -> "Memeriksa sensor arah"
-            else -> "Siap tempur"
+        val seg = bw / 10f
+        for (i in 0 until 10) {
+            val x = 34f + i * seg
+            val on = i < step
+            val part = if (i == step) (p * 10f - step).coerceIn(0f, 1f) else 0f
+            ui.poly(c, floatArrayOf(x + 6f, y, x + seg - 2f, y, x + seg - 8f, y + 12f, x, y + 12f), if (on) Theme.orange else Theme.alpha(Theme.black, 0.75f))
+            if (part > 0f) ui.fill(c, x + 5f, y + 3f, (seg - 14f) * part, 6f, Theme.alpha(Theme.orange, 0.7f))
+            ui.center(c, "${(i + 1) * 10}", x + seg / 2f - 2f, y + 29f, 11f, if (on) Theme.text else Theme.faint)
         }
-        ui.text(c, step, 34f, y - 10f, 13f, Theme.text, Theme.bold)
-        ui.text(c, "${(p * 100).toInt()}%", 34f + bw, y - 10f, 13f, Theme.orange, Theme.bold, Paint.Align.RIGHT)
-        val n = 34
-        for (i in 0 until n) {
-            val x = 34f + i * bw / n
-            ui.poly(c, floatArrayOf(x + 5f, y, x + bw / n - 2f + 5f, y, x + bw / n - 2f, y + 10f, x, y + 10f),
-                if (i < p * n) Theme.orange else Theme.black)
-        }
-        ui.text(c, "v${GameView.VERSION}", w - 16f, 22f, 11f, Theme.faint, Theme.bold, Paint.Align.RIGHT)
+        ui.button(c, "skip", w - 122f, 14f, 108f, 36f, "Lewati", Theme.alpha(Theme.black, 0.65f), size = 15f)
+        ui.text(c, "v${GameView.VERSION}", w - 16f, h - 50f, 11f, Theme.faint, Theme.bold, Paint.Align.RIGHT)
     }
 
     /** Pengantar sebelum menandai: barisan pemain saling berhadapan. */
@@ -147,8 +166,9 @@ class Screens(private val v: GameView) {
 
         // operator di atas panggung
         Avatar.pad(ui, c, mid, h - 36f, 190f, Theme.player(store.color), true)
-        Avatar.draw(ui, c, mid, h - 36f, minOf(h - 108f, 270f) * (0.85f + 0.15f * t), Theme.player(store.color), store.primary, v.time)
-        ui.hitArea("armory", mid - 80f, 80f, 160f, h - 110f)
+        Avatar.draw(ui, c, mid, h - 36f, minOf(h - 98f, 290f) * (0.85f + 0.15f * t), Theme.player(store.color), store.primary, v.time, angle = v.charYaw)
+        ui.center(c, "Geser untuk memutar", mid, h - 8f, 11f, Theme.dim)
+        ui.hitArea("spin", mid - 90f, 64f, 180f, h - 84f)
 
         // kartu senjata
         val gy = h - 112f
@@ -354,7 +374,8 @@ class Screens(private val v: GameView) {
             val ready = p != null && (p.id == 0 || p.ready)
             Avatar.pad(ui, c, x, feet, cw - 12f, col, ready)
             val pop = if (p == null) 1f else Ease.back(v.appear("join${p.id}", 0f, 0.45f))
-            Avatar.draw(ui, c, x, feet, tall * pop, col, p?.gun ?: 4, v.time, p == null)
+            Avatar.draw(ui, c, x, feet, tall * pop, col, p?.gun ?: 4, v.time, p == null, if (p != null && p.id == s.myId) v.charYaw else 0f)
+            if (p != null && p.id == s.myId) ui.hitArea("spin", x - cw / 2f, 66f, cw, feet - 66f)
             if (p == null) {
                 ui.center(c, "+", x, feet - tall * 0.45f, 28f, Theme.faint)
                 ui.center(c, "Kosong", x, feet + 26f, 12f, Theme.faint, Theme.body)

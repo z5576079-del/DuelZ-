@@ -2,6 +2,7 @@ package com.lightwars.ar
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.SoundPool
 import android.os.Handler
 import android.os.Looper
@@ -30,6 +31,7 @@ class Sfx(private val ctx: Context, private val store: Store) {
     private var foleyIds = IntArray(0)
     private var boomId = 0
     private var clickId = 0
+    private var music: MediaPlayer? = null
 
     init {
         val attrs = AudioAttributes.Builder()
@@ -157,7 +159,35 @@ class Sfx(private val ctx: Context, private val store: Store) {
         }
     }
 
+    /** Musik layar loading. */
+    fun startMusic() {
+        if (!store.sound || music != null) return
+        music = try {
+            MediaPlayer.create(ctx, R.raw.loading_music)?.apply {
+                isLooping = true
+                setVolume(0.8f, 0.8f)
+                start()
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun pauseMusic() {
+        music?.pause()
+    }
+
+    fun resumeMusic() {
+        music?.start()
+    }
+
+    fun stopMusic() {
+        music?.release()
+        music = null
+    }
+
     fun release() {
+        stopMusic()
         handler.removeCallbacksAndMessages(null)
         pool.release()
     }

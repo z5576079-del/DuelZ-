@@ -8,12 +8,15 @@ import android.util.LruCache
 /** Gambar hasil render (lihat tools/build_assets.py), dimuat saat dibutuhkan. */
 object Art {
     private lateinit var res: Resources
-    private val cache = object : LruCache<Int, Bitmap>(48 * 1024 * 1024) {
+    private val cache = object : LruCache<Int, Bitmap>(72 * 1024 * 1024) {
         override fun sizeOf(key: Int, value: Bitmap) = value.byteCount
     }
 
-    fun init(r: Resources) {
+    private var pack = ""
+
+    fun init(r: Resources, packageName: String) {
         res = r
+        pack = packageName
     }
 
     fun get(id: Int): Bitmap? {
@@ -41,20 +44,20 @@ object Art {
     val ads = intArrayOf(R.drawable.ads_0, R.drawable.ads_1, R.drawable.ads_2, R.drawable.ads_3, R.drawable.ads_4,
         R.drawable.ads_5, R.drawable.ads_6, R.drawable.ads_7, R.drawable.ads_8, R.drawable.ads_9)
 
-    val operator = arrayOf(
-        intArrayOf(R.drawable.op_0_0, R.drawable.op_0_1, R.drawable.op_0_2, R.drawable.op_0_3, R.drawable.op_0_4, R.drawable.op_0_5, R.drawable.op_0_6, R.drawable.op_0_7, R.drawable.op_0_8, R.drawable.op_0_9),
-        intArrayOf(R.drawable.op_1_0, R.drawable.op_1_1, R.drawable.op_1_2, R.drawable.op_1_3, R.drawable.op_1_4, R.drawable.op_1_5, R.drawable.op_1_6, R.drawable.op_1_7, R.drawable.op_1_8, R.drawable.op_1_9),
-        intArrayOf(R.drawable.op_2_0, R.drawable.op_2_1, R.drawable.op_2_2, R.drawable.op_2_3, R.drawable.op_2_4, R.drawable.op_2_5, R.drawable.op_2_6, R.drawable.op_2_7, R.drawable.op_2_8, R.drawable.op_2_9),
-        intArrayOf(R.drawable.op_3_0, R.drawable.op_3_1, R.drawable.op_3_2, R.drawable.op_3_3, R.drawable.op_3_4, R.drawable.op_3_5, R.drawable.op_3_6, R.drawable.op_3_7, R.drawable.op_3_8, R.drawable.op_3_9),
-        intArrayOf(R.drawable.op_4_0, R.drawable.op_4_1, R.drawable.op_4_2, R.drawable.op_4_3, R.drawable.op_4_4, R.drawable.op_4_5, R.drawable.op_4_6, R.drawable.op_4_7, R.drawable.op_4_8, R.drawable.op_4_9),
-        intArrayOf(R.drawable.op_5_0, R.drawable.op_5_1, R.drawable.op_5_2, R.drawable.op_5_3, R.drawable.op_5_4, R.drawable.op_5_5, R.drawable.op_5_6, R.drawable.op_5_7, R.drawable.op_5_8, R.drawable.op_5_9)
-    )
+    const val ANGLES = 24
+    private val ids = HashMap<String, Int>()
+
+    private fun named(name: String): Int = ids.getOrPut(name) { res.getIdentifier(name, "drawable", pack) }
+
+    /** Operator dilihat dari sudut ke-k (0 = depan), dan lapisan bagian yang diberi warna pemain. */
+    fun operator(gun: Int, k: Int) = named("op_${gun}_$k")
+    fun operatorColor(gun: Int, k: Int) = named("opc_${gun}_$k")
 
     /** Posisi gambar orang pertama pada kanvas 960x540: kiri, atas, moncong x, moncong y. */
     val fpMeta = arrayOf(
-        intArrayOf(534, 317, 559, 351), intArrayOf(534, 334, 555, 360), intArrayOf(516, 307, 579, 364), intArrayOf(532, 294, 575, 355), intArrayOf(494, 307, 546, 343), intArrayOf(494, 330, 543, 348), intArrayOf(508, 350, 536, 357), intArrayOf(467, 347, 546, 356), intArrayOf(505, 334, 521, 340), intArrayOf(485, 275, 564, 351)
+        intArrayOf(532, 317, 559, 351), intArrayOf(532, 334, 555, 360), intArrayOf(515, 307, 579, 364), intArrayOf(531, 294, 575, 355), intArrayOf(493, 307, 546, 343), intArrayOf(493, 330, 543, 348), intArrayOf(508, 350, 536, 357), intArrayOf(466, 347, 546, 356), intArrayOf(505, 334, 521, 340), intArrayOf(484, 275, 564, 351)
     )
     val adsMeta = arrayOf(
-        intArrayOf(384, 226, 480, 346), intArrayOf(382, 226, 480, 340), intArrayOf(381, 163, 480, 372), intArrayOf(376, 163, 480, 374), intArrayOf(337, 203, 480, 355), intArrayOf(323, 203, 480, 339), intArrayOf(321, 206, 480, 325), intArrayOf(306, 206, 480, 331), intArrayOf(119, 0, 480, 455), intArrayOf(381, 147, 480, 388)
+        intArrayOf(384, 226, 480, 346), intArrayOf(381, 226, 480, 340), intArrayOf(381, 163, 480, 372), intArrayOf(376, 163, 480, 374), intArrayOf(337, 203, 480, 355), intArrayOf(323, 203, 480, 339), intArrayOf(321, 206, 480, 325), intArrayOf(306, 206, 480, 331), intArrayOf(119, 0, 480, 455), intArrayOf(381, 147, 480, 388)
     )
 }
