@@ -83,12 +83,13 @@ class CameraFeed(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
 
     /** Perbesar pratinjau sampai menutup layar. */
     private fun fit(iw: Int, ih: Int) {
-        val parent = parent as? FrameLayout ?: return
-        val sw = parent.width.toFloat()
-        val sh = parent.height.toFloat()
-        if (sw <= 0f || sh <= 0f) return
-        val s = max(sw / iw, sh / ih)
-        post { layoutParams = FrameLayout.LayoutParams((iw * s).toInt(), (ih * s).toInt(), Gravity.CENTER) }
+        post {
+            val box = parent as? FrameLayout ?: return@post
+            if (box.width <= 0 || box.height <= 0) return@post
+            val s = max(box.width.toFloat() / iw, box.height.toFloat() / ih)
+            android.util.Log.i("DuelZ", "kamera ${iw}x$ih layar ${box.width}x${box.height}")
+            layoutParams = FrameLayout.LayoutParams((iw * s).toInt() + 2, (ih * s).toInt() + 2, Gravity.CENTER)
+        }
     }
 
     fun stop() {
