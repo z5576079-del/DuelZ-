@@ -26,7 +26,7 @@ class Detector {
         private set
 
     /** Orang yang baru saja terlihat, atau null. */
-    fun current(): Body? = if (SystemClock.elapsedRealtime() - seenAt < 350L) body else null
+    fun current(): Body? = if (SystemClock.elapsedRealtime() - seenAt < 600L) body else null
 
     fun process(nv21: ByteArray, w: Int, h: Int, rotation: Int, done: () -> Unit) {
         busy = true
