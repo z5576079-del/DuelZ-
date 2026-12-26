@@ -26,6 +26,11 @@ object Art {
     }
 
     val bg = R.drawable.bg
+    val dummy = R.drawable.dummy
+
+    val skinFp = intArrayOf(R.drawable.skin_fp_0, R.drawable.skin_fp_1, R.drawable.skin_fp_2, R.drawable.skin_fp_3, R.drawable.skin_fp_4, R.drawable.skin_fp_5, R.drawable.skin_fp_6, R.drawable.skin_fp_7, R.drawable.skin_fp_8, R.drawable.skin_fp_9)
+
+    val skinAds = intArrayOf(R.drawable.skin_ads_0, R.drawable.skin_ads_1, R.drawable.skin_ads_2, R.drawable.skin_ads_3, R.drawable.skin_ads_4, R.drawable.skin_ads_5, R.drawable.skin_ads_6, R.drawable.skin_ads_7, R.drawable.skin_ads_8, R.drawable.skin_ads_9)
 
     val side = intArrayOf(R.drawable.side_0, R.drawable.side_1, R.drawable.side_2, R.drawable.side_3, R.drawable.side_4,
         R.drawable.side_5, R.drawable.side_6, R.drawable.side_7, R.drawable.side_8, R.drawable.side_9)
@@ -47,11 +52,9 @@ object Art {
 
     /** Posisi gambar orang pertama pada kanvas 960x540: kiri, atas, moncong x, moncong y. */
     val fpMeta = arrayOf(
-        intArrayOf(534, 336, 559, 351), intArrayOf(534, 346, 555, 360), intArrayOf(516, 344, 579, 364), intArrayOf(532, 333, 575, 355), intArrayOf(494, 324, 546, 343),
-        intArrayOf(494, 330, 543, 348), intArrayOf(508, 350, 536, 357), intArrayOf(467, 347, 546, 356), intArrayOf(505, 334, 521, 340), intArrayOf(485, 321, 564, 351)
+        intArrayOf(534, 317, 559, 351), intArrayOf(534, 334, 555, 360), intArrayOf(516, 307, 579, 364), intArrayOf(532, 294, 575, 355), intArrayOf(494, 307, 546, 343), intArrayOf(494, 330, 543, 348), intArrayOf(508, 350, 536, 357), intArrayOf(467, 347, 546, 356), intArrayOf(505, 334, 521, 340), intArrayOf(485, 275, 564, 351)
     )
     val adsMeta = arrayOf(
-        intArrayOf(312, 271, 480, 290), intArrayOf(289, 271, 480, 287), intArrayOf(297, 271, 480, 302), intArrayOf(286, 272, 480, 306), intArrayOf(264, 271, 480, 306),
-        intArrayOf(251, 270, 480, 293), intArrayOf(250, 272, 480, 283), intArrayOf(262, 270, 480, 285), intArrayOf(278, 271, 480, 297), intArrayOf(300, 271, 480, 315)
+        intArrayOf(384, 226, 480, 346), intArrayOf(382, 226, 480, 340), intArrayOf(381, 163, 480, 372), intArrayOf(376, 163, 480, 374), intArrayOf(337, 203, 480, 355), intArrayOf(323, 203, 480, 339), intArrayOf(321, 206, 480, 325), intArrayOf(306, 206, 480, 331), intArrayOf(119, 0, 480, 455), intArrayOf(381, 147, 480, 388)
     )
 }

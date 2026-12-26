@@ -21,7 +21,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     var onNeedCamera: () -> Unit = {}
 
     companion object {
-        const val VERSION = "7.0"
+        const val VERSION = "8.0"
         private const val LOAD_TIME = 2.4f
         private const val VERSUS_TIME = 2.8f
     }
@@ -29,6 +29,16 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     private var versusAt = -99f
     var page = Page.NONE
     var picked = store.primary
+    var pickedSkin = 0
+    var skinTab = false
+    /** Perbesaran scope sesuai jenis senjata. */
+    val zoom: Float
+        get() = when (session.gun.cat) {
+            SNIPER -> 4f
+            RIFLE -> 2f
+            HEAVY -> 2.5f
+            else -> 1.5f
+        }
     var W = 800f
     var H = 360f
     var time = 0f
@@ -74,19 +84,26 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         when (name) {
             "home" -> {}
             "armory" -> page = Page.ARMORY
+            "skins" -> {
+                page = Page.ARMORY
+                picked = 5
+                skinTab = true
+                pickedSkin = 7
+            }
             else -> session.preview(name)
         }
     }
 
     val battle: Boolean
-        get() = session.screen == Screen.MARK || session.screen == Screen.COUNTDOWN || session.screen == Screen.MATCH
+        get() = session.screen == Screen.MARK || session.screen == Screen.COUNTDOWN || session.screen == Screen.MATCH ||
+            session.screen == Screen.TRAINING
 
     fun cameraProblem(): String? {
         val granted = context.checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         return if (!granted) "Izin kamera belum diberikan" else feed?.error
     }
 
-    /** Kamera dan sensor hanya menyala selama perang; izin diminta sejak di lobi. */
+    /** Kamera dan sensor hanya menyala selama perang dan latihan; izin diminta sejak di lobi. */
     private fun syncDevices() {
         val want = if (battle) VISIBLE else GONE
         feed?.let {
@@ -94,19 +111,18 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
                 it.visibility = want
                 if (battle) session.aim.start() else session.aim.stop()
             }
-            val zoom = if (session.scoped) 2f else 1f
-            if (it.scaleX != zoom) {
-                it.scaleX = zoom
-                it.scaleY = zoom
+            it.detect = session.screen == Screen.MATCH
+            val z = if (session.scoped) zoom else 1f
+            if (it.scaleX != z) {
+                it.scaleX = z
+                it.scaleY = z
             }
         }
         if (session.screen != lastScreen) {
-            if (session.screen == Screen.LOBBY) {
-                page = Page.NONE
-                if (cameraProblem() != null) onNeedCamera()
-            }
+            if (session.screen == Screen.LOBBY) page = Page.NONE
+            if ((session.screen == Screen.LOBBY || session.screen == Screen.TRAINING) && cameraProblem() != null) onNeedCamera()
             if (!battle) firePointer = -1
-            if (session.screen == Screen.MARK && !skipIntro) versusAt = time
+            if ((session.screen == Screen.MARK || (session.screen == Screen.COUNTDOWN && lastScreen == Screen.LOBBY)) && !skipIntro) versusAt = time
             lastScreen = session.screen
         }
     }
@@ -141,7 +157,8 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             }
             Screen.BROWSE -> screens.browse(canvas)
             Screen.MARK -> if (time - versusAt < VERSUS_TIME) screens.versus(canvas, time - versusAt) else hud.mark(canvas)
-            Screen.COUNTDOWN -> hud.countdown(canvas)
+            Screen.COUNTDOWN -> if (time - versusAt < VERSUS_TIME && session.countdown > 3f) screens.versus(canvas, time - versusAt) else hud.countdown(canvas)
+            Screen.TRAINING -> hud.training(canvas)
             Screen.MATCH -> hud.match(canvas)
             Screen.RESULT -> screens.result(canvas)
         }
@@ -162,7 +179,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         if (age > 2.5f) return
         val a = min(1f, min(age / 0.15f, (2.5f - age) / 0.3f))
         val tw = ui.width(session.notice, 13f) + 32f
-        val y = if (battle) H * 0.2f else H - 40f
+        val y = if (battle) H * 0.24f else H - 40f
         ui.cut(c, W / 2f - tw / 2f, y, tw, 30f, Theme.alpha(Theme.black, 0.85f * a), Theme.alpha(Theme.orange, a))
         ui.center(c, session.notice, W / 2f, y + 20f, 13f, Theme.alpha(Theme.text, a))
     }
@@ -179,7 +196,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val hit = hitAt(x, y) ?: return true
-                if (session.screen == Screen.MATCH && hit.id != "leave") {
+                if ((session.screen == Screen.MATCH || session.screen == Screen.TRAINING) && hit.id != "leave" && hit.id != "back") {
                     // kontrol perang bereaksi saat disentuh
                     when (hit.id) {
                         "fire" -> {
@@ -190,9 +207,10 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
                             session.scoped = !session.scoped
                             sfx.play(Sfx.S.TAP)
                         }
-                        "nade" -> session.throwNade()
-                        "shield" -> session.raiseShield()
-                        "swap" -> session.swap()
+                        "swap" -> {
+                            sfx.play(Sfx.S.TAP)
+                            session.swap()
+                        }
                         "reload" -> session.reload()
                         "remark" -> session.startRemark()
                         "mark" -> session.markNow()
@@ -200,6 +218,8 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
                 } else {
                     pressPointer = pid
                     ui.pressed = hit.id
+                    sfx.play(if (hit.id == "back") Sfx.S.BACK else Sfx.S.TAP)
+                    sfx.buzz(8)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
@@ -225,7 +245,6 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     }
 
     private fun click(id: String) {
-        sfx.play(if (id == "back") Sfx.S.BACK else Sfx.S.TAP)
         when {
             id == "back" -> back()
             id == "cancel" -> {
@@ -237,11 +256,25 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             id == "browse" -> session.openBrowse()
             id == "armory" -> {
                 picked = store.primary
+                skinTab = false
                 page = Page.ARMORY
             }
             id == "howto" -> page = Page.HOWTO
             id == "settings" -> page = Page.SETTINGS
-            id == "name" -> prompt("Nama pemain", store.name, "Maksimal 12 huruf", "Simpan") { if (it.isNotBlank()) store.name = it }
+            id == "training" -> session.startTraining()
+            id == "tabGun" -> skinTab = false
+            id == "tabSkin" -> {
+                skinTab = true
+                pickedSkin = store.skin(picked)
+            }
+            id == "useSkin" -> store.setSkin(picked, pickedSkin)
+            id == "buySkin" -> if (store.buySkin(pickedSkin)) {
+                sfx.play(Sfx.S.PICK)
+                store.setSkin(picked, pickedSkin)
+                session.say("Skin ${Skins.of(pickedSkin).name} jadi milikmu")
+            }
+            id == "vest" -> session.toggleVest()
+            id.startsWith("skin") -> pickedSkin = id.removePrefix("skin").toInt()
             id == "sound" -> store.sound = !store.sound
             id == "vibrate" -> store.vibrate = !store.vibrate
             id == "left" -> store.leftHanded = !store.leftHanded
@@ -262,7 +295,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
             id == "last" -> session.join(store.lastIp)
             id.startsWith("room") -> session.browse.live().getOrNull(id.removePrefix("room").toInt())?.let { session.join(it.ip) }
             id == "mode" -> session.toggleMode()
-            id == "dur" -> session.cycleDuration()
+            id == "score" -> session.cycleScore()
             id.startsWith("color") -> session.pickColor(id.removePrefix("color").toInt())
             id == "ready" -> session.toggleReady()
             id == "start" -> session.startMarking()
@@ -302,6 +335,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
                 session.openBrowse()
             }
             session.screen == Screen.BROWSE -> session.leave(true)
+            session.screen == Screen.TRAINING -> session.leave(true)
             battle -> confirmLeave()
             session.screen != Screen.HOME -> session.leave(true)
         }

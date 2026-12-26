@@ -31,7 +31,6 @@ class MainActivity : Activity() {
         }
 
         val store = Store(applicationContext)
-        if (store.name.isBlank()) store.name = "Pemain" + (100..999).random()
         Theme.load(assets)
         Art.init(resources)
         sfx = Sfx(applicationContext, store)
@@ -41,6 +40,7 @@ class MainActivity : Activity() {
         feed = CameraFeed(this)
         feed.visibility = View.GONE
         view.feed = feed
+        session.seeing = { feed.detector.current() }
         view.onNeedCamera = {
             if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.CAMERA), 1)
@@ -98,6 +98,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         session.leave(true)
         feed.stop()
+        feed.detector.close()
         aim.stop()
         sfx.release()
         super.onDestroy()

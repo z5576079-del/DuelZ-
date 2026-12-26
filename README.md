@@ -1,29 +1,29 @@
 # DuelZ
 
 Perang senjata kamera untuk 2 sampai 6 pemain di Android, lewat Wi-Fi atau hotspot yang sama.
-Tampilan orang pertama di atas kamera. Tanpa deteksi, tanpa ARCore, tanpa bot. Landscape.
+Tampilan orang pertama di atas kamera. Tanpa ARCore. Landscape.
 
-## Cara bidik tanpa deteksi
-Sebelum perang, tiap pemain mengambil posisi lalu menandai arah tiap lawan. Selama perang, sensor arah HP
-menentukan apakah bidikanmu mengenai tanda itu. Kalau lawan pindah tempat, tekan **Tandai ulang**.
-Kamera hanya menjadi latar; gambarnya tidak diproses, disimpan, atau dikirim.
+## Cara kena
+Kamera belakang dibaca ML Kit (Pose Detection) di HP itu sendiri. Kalau ada orang tepat di bidik saat
+menembak, tembakan dihitung kena. Gambar tidak disimpan atau dikirim. Pendeteksi tidak mengenali siapa
+orangnya: pada duel dianggap lawanmu, pada 3 pemain atau lebih dipilih lewat arah yang ditandai sebelum perang.
+Orang lewat yang bukan pemain juga bisa terhitung.
 
 ## Fitur
-- Layar loading, lobi dengan barisan operator, dan pengantar VS sebelum perang
-- Room dengan kode 4 huruf, mode semua lawan (maksimal 4) atau tim (maksimal 6), waktu 2, 3, atau 5 menit
-- 10 senjata, senjata utama dan cadangan, koin untuk membeli senjata
-- Granat, tameng, kotak armor, tembakan kepala, bidik (zoom)
-- Kartu nama saat menjatuhkan lawan dan podium tiga besar
+- Mode duel 1 vs 1, semua lawan (maksimal 4), atau tim (maksimal 6), target skor 5, 10, 15, 20, atau 25
+- Latihan menembak boneka
+- 10 senjata dengan scope masing-masing, 10 skin dengan efek tembakan
+- HP 100, rompi 20 koin (+50) per perang, tembakan kepala
 
 ## Cara main
 1. Semua HP di Wi-Fi yang sama, atau satu HP menyalakan hotspot.
 2. Satu pemain **Buat room**, yang lain **Gabung room** dan menekan **Siap**.
-3. Host menekan **Mulai perang**, semua menandai lawan, lalu hitung mundur.
+3. Host menekan **Mulai perang**, lalu hitung mundur (3 pemain atau lebih menandai arah dulu).
 
 Host harus tetap membuka aplikasi selama perang.
 
 ## Membuat ulang gambar
-`python3 tools/build_assets.py <folder OBJ Ultimate Gun Pack> app/src/main/res op icon fp side bg`. Lisensi aset ada di `CREDITS.md`.
+`python3 tools/build_assets.py <folder OBJ Ultimate Gun Pack> app/src/main/res op icon fp side bg dummy`. Lisensi aset ada di `CREDITS.md`.
 
 ## Membuat APK
 Setiap push ke `main` menjalankan workflow **Build APK** di tab Actions. Download artifact **DuelZ-apk**,

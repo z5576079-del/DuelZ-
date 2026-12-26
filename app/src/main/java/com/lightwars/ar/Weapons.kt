@@ -37,27 +37,25 @@ object Guns {
 object Rules {
     const val HP = 100
     const val ARMOR = 50
+    const val VEST_PRICE = 20
     const val RESPAWN = 4f
-    const val NADE_DMG = 45
-    const val NADE_CD = 14f
-    const val NADE_FUSE = 1.6f
-    const val NADE_CONE = 24f
-    const val SHIELD_TIME = 1.8f
-    const val SHIELD_CD = 9f
     const val FFA = 0
     const val TEAM = 1
-    val DURATIONS = intArrayOf(120, 180, 300)
+    const val DUEL = 2
+    val SCORES = intArrayOf(5, 10, 15, 20, 25)
+    val COLOR_NAMES = arrayOf("Jingga", "Biru", "Hijau", "Merah", "Ungu", "Kuning")
 }
 
 class Player(val id: Int) {
-    var name = "Pemain"
     var color = 0
+    /** Pemain dikenali lewat warnanya. */
+    val name: String get() = Rules.COLOR_NAMES[color.coerceIn(0, 5)]
     var slot = 0
     var ready = false
     var marked = false
     var ping = 0
     var gun = 0
-    var connected = true
+    var vest = false
 
     var hp = Rules.HP
     var armor = 0
@@ -65,8 +63,5 @@ class Player(val id: Int) {
     var kills = 0
     var deaths = 0
     var respawnT = 0f
-    var shieldT = 0f
     var nextShot = 0f
-    var nextNade = 0f
-    var nextShield = 0f
 }

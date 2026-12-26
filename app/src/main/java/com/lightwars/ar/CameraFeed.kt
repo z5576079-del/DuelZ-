@@ -7,19 +7,32 @@ import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.widget.FrameLayout
 import kotlin.math.abs
 import kotlin.math.max
 
-/** Pratinjau kamera belakang sebagai latar perang. Tidak ada pemrosesan atau penyimpanan gambar. */
+/** Pratinjau kamera belakang sebagai latar. Saat perang, bingkainya juga dibaca pendeteksi orang. */
 @Suppress("DEPRECATION")
 class CameraFeed(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     private var camera: Camera? = null
+    private var iw = 0
+    private var ih = 0
+    val detector = Detector()
+    var detect = false
     var error: String? = null
         private set
 
     init {
         holder.addCallback(this)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // ukuran layar bisa berubah setelah mode layar penuh aktif
+        (parent as? View)?.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (r - l != or - ol || b - t != ob - ot) refit()
+        }
     }
 
     override fun surfaceCreated(h: SurfaceHolder) = start(h)
@@ -65,11 +78,21 @@ class CameraFeed(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
             val rot = (info.orientation - degrees + 360) % 360
             c.setDisplayOrientation(rot)
             c.setPreviewDisplay(h)
+            val ps = c.parameters.previewSize
+            c.addCallbackBuffer(ByteArray(ps.width * ps.height * 3 / 2))
+            c.setPreviewCallbackWithBuffer { data, cam ->
+                if (data == null) return@setPreviewCallbackWithBuffer
+                val again = { if (camera === cam) cam.addCallbackBuffer(data) }
+                if (detect && !detector.busy) detector.process(data, ps.width, ps.height, rot, again)
+                else postDelayed({ again() }, 40L)
+            }
             c.startPreview()
             camera = c
             error = null
             val size = c.parameters.previewSize
-            fit(if (rot % 180 == 0) size.width else size.height, if (rot % 180 == 0) size.height else size.width)
+            iw = if (rot % 180 == 0) size.width else size.height
+            ih = if (rot % 180 == 0) size.height else size.width
+            refit()
         } catch (e: Exception) {
             try {
                 c?.release()
@@ -82,12 +105,12 @@ class CameraFeed(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
     }
 
     /** Perbesar pratinjau sampai menutup layar. */
-    private fun fit(iw: Int, ih: Int) {
+    private fun refit() {
+        if (iw <= 0) return
         post {
             val box = parent as? FrameLayout ?: return@post
             if (box.width <= 0 || box.height <= 0) return@post
             val s = max(box.width.toFloat() / iw, box.height.toFloat() / ih)
-            android.util.Log.i("DuelZ", "kamera ${iw}x$ih layar ${box.width}x${box.height}")
             layoutParams = FrameLayout.LayoutParams((iw * s).toInt() + 2, (ih * s).toInt() + 2, Gravity.CENTER)
         }
     }
@@ -96,6 +119,7 @@ class CameraFeed(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
         val c = camera ?: return
         camera = null
         try {
+            c.setPreviewCallbackWithBuffer(null)
             c.stopPreview()
             c.release()
         } catch (e: Exception) {

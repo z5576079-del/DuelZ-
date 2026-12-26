@@ -122,10 +122,53 @@ def cup_hand(m, P):
     chain(m, [P(-.010,-.020,-.040), P(-.028,-.062,-.040)], [.030,.030], GLOVE, 12)
     arm(m, P(-.040,-.060,-.046), P(-.26,-.28,-.20))
 
+# ------------------------------------------------------------ bidikan (scope)
+# jenis per senjata: bentuk lensa, jari-jari dalam (m), tebal, panjang badan
+OPTIC = ['reflex','reflex','dot','dot','holo','holo','ring','ring','sniper','acog']
+SPEC = {'reflex':('square',.040,.007,.022), 'dot':('circle',.050,.011,.055), 'holo':('square',.062,.010,.045),
+        'ring':('circle',.046,.006,.016), 'acog':('circle',.058,.017,.095), 'sniper':('circle',.206,.040,.070)}
+BODY = [0.016,0.017,0.020]; EDGE = [0.045,0.048,0.055]
+
+def optic_mesh(kind, P, k=1.0):
+    """P(f,u,r) -> ruang pandang, titik nol di pusat lensa."""
+    shape, rin, th, ln = SPEC[kind]
+    rin*=k; th*=k; ln*=k
+    m = Mesh(); n = 40
+    def pt(a, r, f):
+        c, s = np.cos(a), np.sin(a)
+        if shape == 'square':
+            c = np.sign(c)*abs(c)**0.35; s = np.sign(s)*abs(s)**0.35*0.74
+        return P(f, s*r, c*r)
+    ang = np.linspace(0, 2*np.pi, n+1)
+    for i in range(n):
+        a,b = ang[i], ang[i+1]
+        for r0,f0,r1,f1,col in ((rin,-ln/2,rin+th*.35,-ln/2,EDGE), (rin+th*.35,-ln/2,rin+th,-ln/2,BODY),
+                                (rin+th,-ln/2,rin+th,ln/2,BODY), (rin,ln/2,rin,-ln/2,[0.006]*3)):
+            m.add(quad(pt(a,r0,f0), pt(b,r0,f0), pt(b,r1,f1), pt(a,r1,f1)), col, .55)
+    out = rin+th
+    low = out*(0.74 if shape=='square' else 1.0)
+    def block(f,u,r,sf,su,sr,col):
+        C = [P(f+a*sf/2, u+b*su/2, r+c*sr/2) for a in (-1,1) for b in (-1,1) for c in (-1,1)]
+        for q in ((0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)):
+            m.add(quad(*[C[i] for i in q]), col, .5)
+    if kind != 'sniper':
+        block(0, -low-.008*k, 0, ln*1.1, .018*k, rin*1.1, BODY)
+        block(0, -low-.022*k, 0, ln*1.6, .012*k, rin*1.5, EDGE)
+    if kind in ('acog','dot'):
+        tube(m, P(0,out,0), P(0,out+.022*k,0), .014*k, .013*k, EDGE, 14, .6)
+        tube(m, P(0,0,out), P(0,0,out+.022*k), .014*k, .013*k, EDGE, 14, .6)
+    if kind == 'holo':
+        block(0, -low*.55, out+.008*k, ln*.8, .02*k, .016*k, EDGE)
+    if kind == 'sniper':
+        for d,u in (((0,1,0),1), ((0,0,1),0), ((0,0,-1),0)):
+            a = P(0, d[1]*out*.98, d[2]*out*.98); b = P(0, d[1]*(out+.040), d[2]*(out+.040))
+            tube(m, a, b, .040, .036, EDGE, 18, .7)
+    return m
+
 # ------------------------------------------------------------ proyeksi
-def render_view(tris, cols, metal, W, H, f, ss=2, near=0.12):
-    """tris di ruang pandang (kamera menghadap -Z)."""
-    col = shade(tris, cols, metal, np.zeros(3))
+def render_view(tris, cols, metal, W, H, f, ss=2, near=0.12, flat=False):
+    """tris di ruang pandang (kamera menghadap -Z). flat = pakai warna apa adanya (untuk masker)."""
+    col = cols if flat else shade(tris, cols, metal, np.zeros(3))
     z = -tris[:,:,2]
     keep = (z > near).all(1)
     t, col, z = tris[keep], col[keep], z[keep]
@@ -141,18 +184,22 @@ FW, FH, FF = 960, 540, 519.0
 def first_person(i, ads=False):
     V,T,C,metal,grip,fore,muzzle,scale,kind = gun_data(i)
     pistol = kind == 'pistol'
+    opt = OPTIC[i]
+    shape, rin, th, ln = SPEC[opt]
+    top = (V[:,1].max() - grip[1]) * scale
+    lift = (rin+th)*(0.74 if shape=='square' else 1.0) + 0.030
+    ahead = {'reflex':0.05, 'sniper':0.0}.get(opt, 0.08)
     if ads:
         R = BASE
-        top = (V[:,1].max() - grip[1]) * scale
-        G = np.array([0.0, -top - 0.006, -0.62 if pistol else -0.50])
+        d = 0.45
+        G = np.array([0.0, 0.0, -d]) - R @ np.array([ahead, top + lift, 0.0])
+        if opt == 'sniper': G[1] -= 0.10
     else:
         yaw = np.radians(7 if pistol else 11)
         R = rot_y(yaw) @ rot_x(np.radians(2.5)) @ BASE
         G = np.array([0.17,-0.245,-0.72]) if pistol else np.array([0.27,-0.305,-0.79])
         if i == 7: G += [0.0, 0.0, -0.04]
     world = lambda p: (np.asarray(p)-grip)*scale @ R.T + G
-    gm = Mesh()
-    gm.add(world(V)[T], [0,0,0])
     tris, cols, mt = world(V)[T], C, metal
     hands = Mesh()
     def frame(origin):
@@ -163,10 +210,30 @@ def first_person(i, ads=False):
     elif kind == 'vgrip': trigger_hand_mirror(hands, frame(world(fore)))
     else: guard_hand(hands, frame(world(fore)))
     ht, hc, hm = hands.arrays()
-    im = render_view(np.concatenate([tris,ht]), np.concatenate([cols,hc]), np.concatenate([mt,hm]), FW, FH, FF)
+    # bidikan: ukuran penuh saat membidik, mengecil saat senjata di pinggang
+    extra = []
+    if ads:
+        lens = np.array([0.0,0.0,-0.45])
+        extra.append(optic_mesh(opt, frame(lens)).arrays())
+    elif opt != 'sniper':
+        k = 0.55
+        low = (rin+th)*(0.74 if shape=='square' else 1.0)*k + .028*k
+        lens = G + R @ np.array([ahead, top + low, 0.0])
+        extra.append(optic_mesh(opt, frame(lens), k).arrays())
+    T_ = [tris, ht] + [e[0] for e in extra]
+    C_ = [cols, hc] + [e[1] for e in extra]
+    M_ = [mt, hm] + [e[2] for e in extra]
+    all_t = np.concatenate(T_)
+    im = render_view(all_t, np.concatenate(C_), np.concatenate(M_), FW, FH, FF)
+    white = np.zeros((len(all_t),3)); white[:len(tris)] = 1.0
+    cover = render_view(all_t, white, np.concatenate(M_), FW, FH, FF, flat=True)
+    a = np.asarray(im, float); w = np.asarray(cover, float)[:,:,0]/255
+    lum = a[:,:,0]*.3 + a[:,:,1]*.59 + a[:,:,2]*.11
+    lum = np.clip(70 + lum*1.9, 0, 255)
+    mask = Image.fromarray(np.dstack([lum,lum,lum,a[:,:,3]*w]).astype(np.uint8), 'RGBA')
     m = world(muzzle)
     mz = (FW/2 + FF*m[0]/-m[2], FH/2 - FF*m[1]/-m[2])
-    return im, mz
+    return im, mz, mask
 
 def trigger_hand_mirror(m, P):
     for k,u in enumerate((0.012,-0.012,-0.036)):
@@ -252,6 +319,34 @@ def operator(color, gun):
     feet = H/2 + f*cam_h/dist
     return im, feet
 
+# ------------------------------------------------------------ boneka latihan
+def dummy():
+    m = Mesh()
+    skin=[0.50,0.33,0.17]; dk=[0.20,0.12,0.06]; red=[0.45,0.02,0.015]; white=[0.75,0.73,0.68]; steel=[0.04,0.045,0.055]
+    tube(m,(0,0,0),(0,.05,0),.30,.28,steel,20,.6)
+    tube(m,(0,.05,0),(0,.82,0),.038,.038,steel,12,.6)
+    tube(m,(0,.80,0),(0,.95,0),.13,.16,dk,18)
+    tube(m,(0,.95,0),(0,1.20,0),.16,.20,skin,20,squash=.6)
+    tube(m,(0,1.20,0),(0,1.45,0),.20,.23,skin,20,squash=.55)
+    tube(m,(0,1.45,0),(0,1.50,0),.23,.10,skin,20,squash=.55)
+    for sx in (-1,1):
+        ball(m,(sx*.245,1.40,0),.075,dk,14)
+        chain(m,[(sx*.26,1.38,0),(sx*.31,1.08,0),(sx*.33,.82,.03)],[.062,.048,.040],skin,12)
+    tube(m,(0,1.49,0),(0,1.57,0),.05,.05,dk,12)
+    ball(m,(0,1.69,0),.13,skin,22,scale=(.92,1.08,.95))
+    for r,c,z in ((.15,red,.132),(.11,white,.137),(.07,red,.142),(.032,white,.147)):
+        tube(m,(0,1.25,.05),(0,1.25,z),r,r,c,28)
+    for r,c,z in ((.050,white,.128),(.024,red,.133)):
+        tube(m,(0,1.70,.06),(0,1.70,z),r,r,c,20)
+    tris, cols, mt = m.arrays()
+    view = tris - np.array([0,0.93,4.0])
+    W,H = 300,600
+    f = (H*0.94)*4.0/1.86
+    im = render_view(view, cols*1.1, mt, W, H, f, ss=2)
+    py = lambda y: (H/2 - f*(y-0.93)/4.0)/H
+    print('dummy', 'kepala', round(py(1.69),3), 'dada', round(py(1.45),3), 'pinggang', round(py(.82),3), 'r', round(f*.13/4/H,3), 'bahu', round(f*.23/4/H,3))
+    return im
+
 # ------------------------------------------------------------ latar gudang
 def warehouse():
     m = Mesh()
@@ -319,10 +414,11 @@ if __name__ == '__main__':
     for i in range(10):
         if 'fp' in what:
             for ads in (False, True):
-                im, mz = first_person(i, ads)
-                box_ = im.getbbox()
+                im, mz, mask = first_person(i, ads)
+                box_ = im.split()[3].getbbox()
                 name = f'{"ads" if ads else "fp"}_{i}'
                 im.crop(box_).save(f'{OUT}/{name}.webp', quality=92, method=4)
+                mask.crop(box_).save(f'{OUT}/skin_{name}.webp', quality=86, method=4)
                 meta[name] = [box_[0], box_[1], round(float(mz[0])), round(float(mz[1]))]
         if 'side' in what: side_view(i).save(f'{OUT}/side_{i}.webp', quality=92)
         if 'op' in what:
@@ -339,4 +435,5 @@ if __name__ == '__main__':
         ic.alpha_composite(g, ((192-g.width)//2, (192-g.height)//2))
         ic.save(f'{OUT}/ic_launcher.png')
     if 'bg' in what: warehouse().save(f'{OUT}/bg.webp', quality=86)
+    if 'dummy' in what: dummy().save(f'{OUT}/dummy.webp', quality=92)
     print(json.dumps(meta))

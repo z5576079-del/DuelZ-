@@ -12,9 +12,25 @@ class Store(ctx: Context) {
     private fun flag(k: String, d: Boolean) = p.getBoolean(k, d)
     private fun setFlag(k: String, v: Boolean) = p.edit().putBoolean(k, v).apply()
 
-    var name: String
-        get() = p.getString("name", "") ?: ""
-        set(v) = p.edit().putString("name", v.trim().take(12)).apply()
+    /** Beli rompi 20 koin tiap perang. */
+    var vest: Boolean
+        get() = flag("vest", false)
+        set(v) = setFlag("vest", v)
+    var score: Int
+        get() = int("score", 1)
+        set(v) = put("score", v)
+
+    fun skin(gun: Int): Int = int("skin$gun")
+    fun setSkin(gun: Int, skin: Int) = put("skin$gun", skin)
+    fun ownsSkin(i: Int): Boolean = Skins.of(i).price == 0 || (int("skins") and (1 shl i)) != 0
+
+    fun buySkin(i: Int): Boolean {
+        val price = Skins.of(i).price
+        if (ownsSkin(i) || coins < price) return false
+        coins -= price
+        put("skins", int("skins") or (1 shl i))
+        return true
+    }
     var lastIp: String
         get() = p.getString("lastIp", "") ?: ""
         set(v) = p.edit().putString("lastIp", v).apply()
