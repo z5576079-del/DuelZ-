@@ -18,10 +18,11 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     private val screens = Screens(this)
     private val hud = Hud(this)
     var feed: CameraFeed? = null
+    var arFeed: ArFeed? = null
     var onNeedCamera: () -> Unit = {}
 
     companion object {
-        const val VERSION = "9.2"
+        const val VERSION = "9.3"
         private const val LOAD_TIME = 10f
         private const val ROOM_LOAD_TIME = 4f
         private const val VERSUS_TIME = 2.8f
@@ -46,7 +47,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     /** Panjang fokus kamera dalam dp; perkiraan 65 derajat kalau kamera belum siap. */
     val focal: Float
         get() {
-            val px = feed?.focalPx ?: 0f
+            val px = session.ar?.focalPx ?: feed?.focalPx ?: 0f
             return if (px > 0f) px / d else W * 0.785f
         }
 
@@ -65,6 +66,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
 
     private var d = 1f
     private var lastNs = 0L
+    private var sensing = false
     private var lastScreen = Screen.HOME
     private var lastKey = ""
     private var enter = 1f
@@ -121,22 +123,46 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
 
     fun cameraProblem(): String? {
         val granted = context.checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        return if (!granted) "Izin kamera belum diberikan" else feed?.error
+        return if (!granted) "Izin kamera belum diberikan" else if (session.ar != null) null else feed?.error
     }
 
     /** Kamera dan sensor hanya menyala selama perang dan latihan; izin diminta sejak di lobi. */
     private fun syncDevices() {
-        val want = if (battle) VISIBLE else GONE
-        feed?.let {
+        val granted = context.checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        // sesi ARCore dibuka (dan dipasang kalau perlu) sejak lobi, bukan di tengah perang
+        val entering = session.screen != lastScreen && (session.screen == Screen.LOBBY || session.screen == Screen.TRAINING)
+        val ar = arFeed
+        if (entering && granted) ar?.prepare()
+        val useAr = battle && granted && ar?.ready == true
+        ar?.let {
+            val want = if (useAr) VISIBLE else GONE
             if (it.visibility != want) {
                 it.visibility = want
-                if (battle) session.aim.start() else session.aim.stop()
+                if (useAr) it.start() else {
+                    it.stop()
+                    it.clearDummy()
+                }
             }
-            it.detect = session.screen == Screen.MATCH
-            val z = if (session.scoped) zoom else 1f
-            if (it.scaleX != z) {
-                it.scaleX = z
-                it.scaleY = z
+        }
+        session.ar = if (useAr && ar?.ready == true) ar else null
+        val plain = battle && session.ar == null
+        feed?.let {
+            val want = if (plain) VISIBLE else GONE
+            if (it.visibility != want) it.visibility = want
+        }
+        // sensor arah tetap dipakai untuk menandai lawan
+        if (battle != sensing) {
+            sensing = battle
+            if (battle) session.aim.start() else session.aim.stop()
+        }
+        val detecting = session.screen == Screen.MATCH
+        feed?.detect = detecting
+        arFeed?.detect = detecting
+        val z = if (session.scoped) zoom else 1f
+        for (view in listOfNotNull<View>(feed, arFeed)) {
+            if (view.scaleX != z) {
+                view.scaleX = z
+                view.scaleY = z
             }
         }
         if (session.screen != lastScreen) {

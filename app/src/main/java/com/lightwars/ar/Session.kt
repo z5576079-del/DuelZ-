@@ -27,6 +27,8 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
     /** Orang yang terlihat kamera sekarang. */
     var seeing: () -> Body? = { null }
     var mapYaw = 0f
+    /** Terisi selama kamera dijalankan ARCore. */
+    var ar: ArFeed? = null
     var dummy: Dummy? = null
     var trShots = 0
     var trHits = 0
@@ -405,6 +407,12 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
     private fun placeDummy() {
         val side = if (Math.random() < 0.5) -1f else 1f
         val off = if (trKills == 0) 0f else side * (25f + (Math.random() * 55).toFloat())
+        val world = ar
+        if (world != null && !world.placeDummy(off)) {
+            dummyWait = 0.3f
+            dummy = null
+            return
+        }
         dummy = Dummy(AimSensor.wrap(aim.yaw + off), if (trKills == 0) aim.pitch.coerceIn(-20f, 20f) else dummy?.pitch ?: 0f)
     }
 
@@ -416,6 +424,7 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
     /** Ujung atas dan bawah boneka di layar (satuan fokus). false kalau boneka di belakang kamera. */
     fun dummyOnScreen(outTop: FloatArray, outBottom: FloatArray): Boolean {
         val d = dummy ?: return false
+        ar?.let { return it.projectDummy(outTop, outBottom) }
         val yw = Math.toRadians(d.yaw.toDouble())
         val pt = Math.toRadians(d.pitch.toDouble())
         val h = tan(Math.toRadians(dummyDeg / 2.0))

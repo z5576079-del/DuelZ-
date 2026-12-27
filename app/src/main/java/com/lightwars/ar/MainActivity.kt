@@ -16,6 +16,7 @@ class MainActivity : Activity() {
     private lateinit var view: GameView
     private lateinit var feed: CameraFeed
     private lateinit var aim: AimSensor
+    private lateinit var arFeed: ArFeed
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +41,10 @@ class MainActivity : Activity() {
         feed = CameraFeed(this)
         feed.visibility = View.GONE
         view.feed = feed
+        arFeed = ArFeed(this, feed.detector)
+        arFeed.visibility = View.GONE
+        view.arFeed = arFeed
+        arFeed.usable() // pemeriksaan dukungan butuh waktu, mulai sejak awal
         session.seeing = { feed.detector.current() }
         view.onNeedCamera = {
             if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -48,6 +53,7 @@ class MainActivity : Activity() {
         }
         val root = FrameLayout(this)
         root.addView(feed, FrameLayout.LayoutParams(-1, -1))
+        root.addView(arFeed, FrameLayout.LayoutParams(-1, -1))
         root.addView(view, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
         // dipakai CI untuk tangkapan layar tiap tampilan
@@ -62,6 +68,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         feed.stop()
+        arFeed.stop()
         aim.stop()
         session.setTrigger(false)
         sfx.pauseMusic()
@@ -70,11 +77,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (arFeed.installing) arFeed.prepare()
         if (view.loading) sfx.resumeMusic()
-        if (feed.visibility == View.VISIBLE) {
-            feed.restart()
-            aim.start()
-        }
+        if (feed.visibility == View.VISIBLE) feed.restart()
+        if (arFeed.visibility == View.VISIBLE) arFeed.start()
+        if (feed.visibility == View.VISIBLE || arFeed.visibility == View.VISIBLE) aim.start()
     }
 
     @Suppress("DEPRECATION")
@@ -100,6 +107,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         session.leave(true)
         feed.stop()
+        arFeed.close()
         feed.detector.close()
         aim.stop()
         sfx.release()

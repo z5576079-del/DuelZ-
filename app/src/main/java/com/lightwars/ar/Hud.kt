@@ -141,6 +141,7 @@ class Hud(private val v: GameView) {
                 ui.center(c, "Boneka", ex, h / 2f + 32f, 12f, Theme.text)
             }
         }
+        if (s.ar != null && s.dummy == null) ui.center(c, "Gerakkan HP pelan-pelan sambil melihat sekeliling", w / 2f, h * 0.3f, 16f, Theme.text)
         if (s.hitT > 0f) sparks(c, w / 2f, h / 2f, s.hitT / 0.3f)
         gun(c)
         sight(c, s.onTarget())
@@ -148,7 +149,7 @@ class Hud(private val v: GameView) {
         ui.button(c, "back", 14f, 10f, 78f, 32f, "Kembali", Theme.alpha(Theme.black, 0.6f), size = 13f)
         ui.cut(c, w / 2f - 130f, 6f, 260f, 34f, Theme.alpha(Theme.black, 0.7f), Theme.edge)
         val acc = if (s.trShots == 0) 0 else s.trHits * 100 / s.trShots
-        ui.center(c, "Latihan: ${s.trKills} boneka, akurasi $acc%", w / 2f, 29f, 15f, Theme.text)
+        ui.center(c, "Latihan: ${s.trKills} boneka, akurasi $acc%" + (if (s.ar != null) " (ARCore)" else ""), w / 2f, 29f, 15f, Theme.text)
         if (s.killT > 0f) ui.center(c, "Boneka hancur", w / 2f, h * 0.3f, 26f, Theme.alpha(Theme.gold, s.killT), Theme.title)
         controls(c)
     }

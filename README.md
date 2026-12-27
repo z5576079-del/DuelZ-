@@ -26,6 +26,10 @@ Host harus tetap membuka aplikasi selama perang.
 ## Membuat ulang gambar
 `python3 tools/build_assets.py <folder OBJ Ultimate Gun Pack> app/src/main/res op icon fp side bg dummy`, lalu suara tembakan dengan `python3 tools/sound_polish.py third_party/sound_src app/src/main/res/raw`. Lisensi aset ada di `CREDITS.md`.
 
+## ARCore (versi 9.3, cabang `arcore`)
+Di HP yang mendukung ARCore, kamera perang dan latihan dijalankan ARCore dan boneka latihan ditaruh di
+satu titik nyata. HP lain otomatis memakai kamera biasa. Bagian ARCore belum diuji di HP asli.
+
 ## Membuat APK
 Setiap push ke `main` menjalankan workflow **Build APK** di tab Actions. Download artifact **DuelZ-apk**,
 ekstrak, lalu install `DuelZ-release.apk`.

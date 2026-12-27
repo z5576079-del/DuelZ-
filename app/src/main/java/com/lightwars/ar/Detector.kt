@@ -22,6 +22,7 @@ class Detector {
     private var seenAt = 0L
     private var frames = 0
 
+    @Volatile
     var busy = false
         private set
 
@@ -63,6 +64,32 @@ class Detector {
         if (joints[1].ok || joints[2].ok) {
             body = Body(joints, w, h)
             seenAt = SystemClock.elapsedRealtime()
+        }
+    }
+
+    /** Gambar dari ARCore; ditutup setelah selesai dibaca. */
+    fun process(image: android.media.Image, rotation: Int) {
+        busy = true
+        try {
+            val c = client ?: PoseDetection.getClient(
+                PoseDetectorOptions.Builder().setDetectorMode(PoseDetectorOptions.STREAM_MODE).build()
+            ).also { client = it }
+            val iw = if (rotation % 180 == 0) image.width else image.height
+            val ih = if (rotation % 180 == 0) image.height else image.width
+            c.process(InputImage.fromMediaImage(image, rotation))
+                .addOnSuccessListener {
+                    if (++frames == 1 || frames % 20 == 0) Log.i("DuelZ", "deteksi ARCore jalan, bingkai $frames ukuran ${iw}x$ih")
+                    read(it, iw, ih)
+                }
+                .addOnFailureListener { Log.w("DuelZ", "deteksi gagal", it) }
+                .addOnCompleteListener {
+                    image.close()
+                    busy = false
+                }
+        } catch (e: Exception) {
+            Log.w("DuelZ", "deteksi gagal", e)
+            image.close()
+            busy = false
         }
     }
 

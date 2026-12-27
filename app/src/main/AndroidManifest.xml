@@ -16,6 +16,9 @@
         android:label="@string/app_name"
         android:theme="@style/AppTheme">
 
+        <!-- ARCore opsional: HP tanpa ARCore tetap bisa memasang dan main -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
