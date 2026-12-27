@@ -12,6 +12,7 @@ Orang lewat yang bukan pemain juga bisa terhitung.
 ## Fitur
 - Mode duel 1 vs 1, semua lawan (maksimal 4), atau tim (maksimal 6), target skor 5, 10, 15, 20, atau 25
 - Latihan menembak boneka
+- Layar loading 10 sampai 100% dengan musik (bisa dilewati), karakter diputar dengan digeser
 - 10 senjata dengan scope masing-masing, 10 skin dengan efek tembakan
 - HP 100, rompi 20 koin (+50) per perang, tembakan kepala
 
@@ -23,7 +24,7 @@ Orang lewat yang bukan pemain juga bisa terhitung.
 Host harus tetap membuka aplikasi selama perang.
 
 ## Membuat ulang gambar
-`python3 tools/build_assets.py <folder OBJ Ultimate Gun Pack> app/src/main/res op icon fp side bg dummy`. Lisensi aset ada di `CREDITS.md`.
+`python3 tools/build_assets.py <folder OBJ Ultimate Gun Pack> app/src/main/res op icon fp side bg dummy`, lalu suara tembakan dengan `python3 tools/sound_polish.py third_party/sound_src app/src/main/res/raw`. Lisensi aset ada di `CREDITS.md`.
 
 ## Membuat APK
 Setiap push ke `main` menjalankan workflow **Build APK** di tab Actions. Download artifact **DuelZ-apk**,

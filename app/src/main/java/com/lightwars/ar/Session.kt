@@ -3,7 +3,10 @@ package com.lightwars.ar
 import android.content.Context
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.tan
 
 enum class Screen { HOME, BROWSE, LOBBY, MARK, COUNTDOWN, MATCH, RESULT, TRAINING }
 
@@ -406,28 +409,44 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
     }
 
     /** Tinggi boneka dalam derajat pandangan. */
-    val dummyDeg = 23f
+    private val dummyDeg = 23f
+    private val top = FloatArray(2)
+    private val bottom = FloatArray(2)
+
+    /** Ujung atas dan bawah boneka di layar (satuan fokus). false kalau boneka di belakang kamera. */
+    fun dummyOnScreen(outTop: FloatArray, outBottom: FloatArray): Boolean {
+        val d = dummy ?: return false
+        val yw = Math.toRadians(d.yaw.toDouble())
+        val pt = Math.toRadians(d.pitch.toDouble())
+        val h = tan(Math.toRadians(dummyDeg / 2.0))
+        val cx = sin(yw) * cos(pt)
+        val cy = cos(yw) * cos(pt)
+        val cz = sin(pt)
+        // arah tegak boneka di dunia, sehingga tetap tegak walau HP dimiringkan
+        val ux = -sin(yw) * sin(pt)
+        val uy = -cos(yw) * sin(pt)
+        val uz = cos(pt)
+        val a = aim.project((cx + ux * h).toFloat(), (cy + uy * h).toFloat(), (cz + uz * h).toFloat(), outTop)
+        val b = aim.project((cx - ux * h).toFloat(), (cy - uy * h).toFloat(), (cz - uz * h).toFloat(), outBottom)
+        return a && b
+    }
 
     /** 0 meleset, 1 badan, 2 kepala. Posisi dibaca dari gambar boneka (lihat tools/build_assets.py). */
     fun dummyHit(slack: Float): Int {
         val d = dummy ?: return 0
-        if (d.downT > 0f) return 0
-        // posisi bidik relatif gambar boneka: x dari tengah, y dari atas, dalam satuan tinggi gambar
-        val x = -AimSensor.wrap(d.yaw - aim.yaw) / dummyDeg
-        val y = 0.5f + (d.pitch - aim.pitch) / dummyDeg
+        if (d.downT > 0f || !dummyOnScreen(top, bottom)) return 0
+        val ax = bottom[0] - top[0]
+        val ay = bottom[1] - top[1]
+        val len = ax * ax + ay * ay
+        if (len < 0.0001f) return 0
+        // posisi bidik (tengah layar) pada gambar boneka: y dari atas, x dari tengah, satuan tinggi gambar
+        val y = (-top[0] * ax - top[1] * ay) / len
+        val x = (-top[0] * ay + top[1] * ax) / len
         val s = slack / dummyDeg
         if (hypot(x, y - 0.116f) <= 0.066f + s) return 2
         if (abs(x) <= 0.125f + s && y >= 0.20f - s && y <= 0.57f + s) return 1
         if (abs(x) <= 0.02f + s && y > 0.57f && y <= 0.98f) return 1
         return 0
-    }
-
-    // ------------------------------------------------------------ senjata
-
-    private fun refill() {
-        ammo[0] = Guns.of(store.primary).mag
-        ammo[1] = Guns.of(store.secondary).mag
-        reloadT = 0f
     }
 
     fun distance(m: Mark): Float = hypot(AimSensor.wrap(m.yaw - aim.yaw), m.pitch - aim.pitch)

@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /** Layar di atas kamera: menandai, hitung mundur, perang, dan latihan. */
@@ -20,6 +21,8 @@ class Hud(private val v: GameView) {
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pic = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rect = RectF()
+    private val top = FloatArray(2)
+    private val bottom = FloatArray(2)
 
     private fun base(c: Canvas) {
         val problem = v.cameraProblem() ?: return
@@ -108,26 +111,30 @@ class Hud(private val v: GameView) {
         base(c)
         val w = v.W
         val h = v.H
-        val zoom = if (s.scoped) v.zoom else 1f
-        val ppd = w / 65f * zoom
         s.dummy?.let { d ->
-            val dh = s.dummyDeg * ppd
-            val dw = dh * 0.5f
-            val x = w / 2f + AimSensor.wrap(d.yaw - s.aim.yaw) * ppd
-            val y = h / 2f - (d.pitch - s.aim.pitch) * ppd
-            if (x > -dw && x < w + dw) {
+            val f = v.focal * (if (s.scoped) v.zoom else 1f)
+            val front = s.dummyOnScreen(top, bottom)
+            val tx = w / 2f + top[0] * f
+            val ty = h / 2f - top[1] * f
+            val bx = w / 2f + bottom[0] * f
+            val by = h / 2f - bottom[1] * f
+            val tall = hypot(bx - tx, by - ty)
+            val mx = (tx + bx) / 2f
+            val my = (ty + by) / 2f
+            if (front && mx > -tall && mx < w + tall && my > -tall && my < h + tall) {
                 val b = Art.get(Art.dummy) ?: return@let
                 c.save()
-                // goyang saat kena, rebah ke belakang saat hancur
+                c.rotate(Math.toDegrees(atan2(tx - bx, by - ty).toDouble()).toFloat(), bx, by)
+                // goyang saat kena, rebah saat hancur
                 val fall = if (d.downT > 0f) ((1.4f - d.downT) / 0.35f).coerceIn(0f, 1f) else 0f
-                c.rotate(d.flinch * 4f, x, y + dh / 2f)
-                c.scale(1f, 1f - fall * 0.88f, x, y + dh / 2f)
-                rect.set(x - dw / 2f, y - dh / 2f, x + dw / 2f, y + dh / 2f)
+                c.rotate(d.flinch * 4f, bx, by)
+                c.scale(1f, 1f - fall * 0.88f, bx, by)
+                rect.set(bx - tall / 4f, by - tall, bx + tall / 4f, by)
                 c.drawBitmap(b, null, rect, pic)
                 c.restore()
-                if (d.downT <= 0f) ui.bar(c, x - 34f, y - dh / 2f - 12f, 68f, 6f, d.hp / Rules.HP.toFloat(), Theme.green)
+                if (d.downT <= 0f) ui.bar(c, tx - 34f, ty - 12f, 68f, 6f, d.hp / Rules.HP.toFloat(), Theme.green)
             } else {
-                val right = x > w / 2f
+                val right = top[0] > 0f
                 val ex = if (right) w - 90f else 90f
                 val dir = if (right) 1f else -1f
                 ui.poly(c, floatArrayOf(ex + dir * 16f, h / 2f, ex - dir * 8f, h / 2f - 14f, ex - dir * 8f, h / 2f + 14f), Theme.orange)

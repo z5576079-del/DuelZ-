@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.FrameLayout
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.tan
 
 /** Pratinjau kamera belakang sebagai latar. Saat perang, bingkainya juga dibaca pendeteksi orang. */
 @Suppress("DEPRECATION")
@@ -18,6 +19,10 @@ class CameraFeed(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
     private var camera: Camera? = null
     private var iw = 0
     private var ih = 0
+    private var imageFocal = 0f
+    /** Panjang fokus pratinjau dalam piksel layar; dipakai menempelkan benda ke dunia nyata. */
+    var focalPx = 0f
+        private set
     val detector = Detector()
     var detect = false
     var error: String? = null
@@ -90,6 +95,14 @@ class CameraFeed(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
             camera = c
             error = null
             val size = c.parameters.previewSize
+            // lebar pandang asli lensa berbeda di tiap HP
+            val angle = try {
+                c.parameters.horizontalViewAngle
+            } catch (e: Exception) {
+                0f
+            }
+            val fov = if (angle in 40f..95f) angle else 65f
+            imageFocal = (size.width / 2f) / tan(Math.toRadians(fov / 2.0)).toFloat()
             iw = if (rot % 180 == 0) size.width else size.height
             ih = if (rot % 180 == 0) size.height else size.width
             refit()
@@ -111,6 +124,7 @@ class CameraFeed(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
             val box = parent as? FrameLayout ?: return@post
             if (box.width <= 0 || box.height <= 0) return@post
             val s = max(box.width.toFloat() / iw, box.height.toFloat() / ih)
+            focalPx = imageFocal * s
             layoutParams = FrameLayout.LayoutParams((iw * s).toInt() + 2, (ih * s).toInt() + 2, Gravity.CENTER)
         }
     }

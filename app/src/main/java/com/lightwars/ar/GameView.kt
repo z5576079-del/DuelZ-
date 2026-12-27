@@ -21,7 +21,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     var onNeedCamera: () -> Unit = {}
 
     companion object {
-        const val VERSION = "9.0"
+        const val VERSION = "9.1"
         private const val LOAD_TIME = 10f
         private const val ROOM_LOAD_TIME = 4f
         private const val VERSUS_TIME = 2.8f
@@ -43,6 +43,13 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     var picked = store.primary
     var pickedSkin = 0
     var skinTab = false
+    /** Panjang fokus kamera dalam dp; perkiraan 65 derajat kalau kamera belum siap. */
+    val focal: Float
+        get() {
+            val px = feed?.focalPx ?: 0f
+            return if (px > 0f) px / d else W * 0.785f
+        }
+
     /** Perbesaran scope sesuai jenis senjata. */
     val zoom: Float
         get() = when (session.gun.cat) {
