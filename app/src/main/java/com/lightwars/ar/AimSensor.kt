@@ -1,11 +1,12 @@
 package com.lightwars.ar
 
-import android.app.Activity
 import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.view.Surface
 import kotlin.math.abs
 import kotlin.math.asin
@@ -13,7 +14,8 @@ import kotlin.math.atan2
 import kotlin.math.sqrt
 
 /** Arah kamera belakang dari sensor gerak: yaw (kiri-kanan) dan pitch (atas-bawah), dalam derajat. */
-class AimSensor(private val ctx: Context) : SensorEventListener {
+class AimSensor(ctx: Context) : SensorEventListener {
+    private val displays = ctx.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
     /** Arah depan, kanan, dan atas layar di ruang dunia (timur, utara, atas). */
     private val fwd = floatArrayOf(0f, 1f, 0f)
     private val right = floatArrayOf(1f, 0f, 0f)
@@ -69,10 +71,9 @@ class AimSensor(private val ctx: Context) : SensorEventListener {
 
     override fun onAccuracyChanged(s: Sensor?, a: Int) {}
 
-    @Suppress("DEPRECATION")
     private fun basis() {
         // layar landscape bisa terbalik; sumbu kanan dan atas ikut berputar
-        val flip = if ((ctx as Activity).windowManager.defaultDisplay.rotation == Surface.ROTATION_270) -1f else 1f
+        val flip = if (displays.getDisplay(Display.DEFAULT_DISPLAY)?.rotation == Surface.ROTATION_270) -1f else 1f
         val nf = floatArrayOf(-m[2], -m[5], -m[8])
         val nr = floatArrayOf(-m[1] * flip, -m[4] * flip, -m[7] * flip)
         val nu = floatArrayOf(m[0] * flip, m[3] * flip, m[6] * flip)
