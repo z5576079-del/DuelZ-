@@ -28,7 +28,12 @@ Host harus tetap membuka aplikasi selama perang.
 
 ## Membuat APK
 Setiap push ke `main` menjalankan workflow **Build APK** di tab Actions. Download artifact **DuelZ-apk**,
-ekstrak, lalu install `DuelZ-debug.apk`.
+ekstrak, lalu install `DuelZ-release.apk`.
 
-Kunci tanda tangan debug dibuat ulang di setiap build, jadi hapus versi lama dari HP sebelum memasang
-versi baru (statistik di HP ikut terhapus).
+Untuk link unduhan publik: tab **Actions** > **Build APK** > **Run workflow**, centang *Terbitkan link unduhan*.
+APK muncul di halaman **Releases**.
+
+### Kunci tanda tangan tetap (supaya pemain bisa update tanpa hapus aplikasi)
+Di GitHub: **Settings** > **Secrets and variables** > **Actions**, buat `KUNCI_B64` (file kunci dalam base64)
+dan `KUNCI_SANDI` (sandinya). Tanpa dua secret ini APK memakai kunci debug yang berubah tiap build.
+Jangan simpan file kunci di repo.

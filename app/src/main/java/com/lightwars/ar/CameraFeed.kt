@@ -3,6 +3,7 @@ package com.lightwars.ar
 import android.app.Activity
 import android.content.Context
 import android.hardware.Camera
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -25,6 +26,7 @@ class CameraFeed(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
         private set
     val detector = Detector()
     var detect = false
+    private var detectedAt = 0L
     var error: String? = null
         private set
 
@@ -88,8 +90,12 @@ class CameraFeed(context: Context) : SurfaceView(context), SurfaceHolder.Callbac
             c.setPreviewCallbackWithBuffer { data, cam ->
                 if (data == null) return@setPreviewCallbackWithBuffer
                 val again = { if (camera === cam) cam.addCallbackBuffer(data) }
-                if (detect && !detector.busy) detector.process(data, ps.width, ps.height, rot, again)
-                else postDelayed({ again() }, 40L)
+                val now = SystemClock.elapsedRealtime()
+                // paling banyak sekitar 11 deteksi per detik supaya HP tidak cepat panas
+                if (detect && !detector.busy && now - detectedAt >= 90L) {
+                    detectedAt = now
+                    detector.process(data, ps.width, ps.height, rot, again)
+                } else postDelayed({ again() }, 30L)
             }
             c.startPreview()
             camera = c

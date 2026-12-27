@@ -16,7 +16,7 @@ object Art {
 
     fun init(r: Resources, packageName: String) {
         res = r
-        pack = packageName
+        pack = r.getResourcePackageName(R.drawable.bg)
     }
 
     fun get(id: Int): Bitmap? {

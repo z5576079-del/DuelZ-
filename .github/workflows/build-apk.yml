@@ -4,6 +4,14 @@ on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      rilis:
+        description: "Terbitkan link unduhan publik (GitHub Release)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -20,11 +28,30 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Siapkan kunci tanda tangan
+        env:
+          KUNCI_B64: ${{ secrets.KUNCI_B64 }}
+        run: |
+          if [ -n "$KUNCI_B64" ]; then
+            echo "$KUNCI_B64" | base64 -d > "$RUNNER_TEMP/duelz.jks"
+            echo "KUNCI_FILE=$RUNNER_TEMP/duelz.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build APK rilis
+        env:
+          KUNCI_SANDI: ${{ secrets.KUNCI_SANDI }}
+        run: gradle assembleRelease --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: DuelZ-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Terbitkan link unduhan
+        if: ${{ inputs.rilis }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/*.apk DuelZ.apk
+          gh release create "v9.2-${{ github.run_number }}" DuelZ.apk --title "DuelZ 9.2" --notes "Unduh DuelZ.apk, lalu pasang di HP Android 7 ke atas."

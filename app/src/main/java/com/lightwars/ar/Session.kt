@@ -246,7 +246,7 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
             else -> "semua lawan"
         }
         val busy = if (screen == Screen.LOBBY) 0 else 1
-        beacon?.setBeacon("DUELZ2|${me?.name ?: ""}|${roster.size}|$MAX_PLAYERS|$label|$busy|$code")
+        beacon?.setBeacon("$BEACON_TAG|${me?.name ?: ""}|${roster.size}|$MAX_PLAYERS|$label|$busy|$code")
     }
 
     private fun applyLobby(f: List<String>) {
@@ -688,7 +688,14 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
 
     // ------------------------------------------------------------ pratinjau untuk tangkapan layar
 
+    private var autoStart = false
+
     fun preview(name: String) {
+        if (name == "hosttest") {
+            createRoom()
+            autoStart = true
+            return
+        }
         if (name == "training" || name == "sniper") {
             if (name == "sniper") {
                 startTraining()
@@ -752,6 +759,11 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
             } catch (e: Exception) {
                 // pesan rusak diabaikan
             }
+        }
+
+        if (autoStart && screen == Screen.LOBBY && startReason().isEmpty()) {
+            autoStart = false
+            startMarking()
         }
 
         noticeAge += dt

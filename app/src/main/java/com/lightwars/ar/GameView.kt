@@ -21,7 +21,7 @@ class GameView(ctx: Context, val store: Store, val sfx: Sfx, val session: Sessio
     var onNeedCamera: () -> Unit = {}
 
     companion object {
-        const val VERSION = "9.1"
+        const val VERSION = "9.2"
         private const val LOAD_TIME = 10f
         private const val ROOM_LOAD_TIME = 4f
         private const val VERSUS_TIME = 2.8f
