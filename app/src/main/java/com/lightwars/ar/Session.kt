@@ -449,6 +449,14 @@ class Session(private val context: Context, val store: Store, val sfx: Sfx, val 
         return 0
     }
 
+    // ------------------------------------------------------------ senjata
+
+    private fun refill() {
+        ammo[0] = Guns.of(store.primary).mag
+        ammo[1] = Guns.of(store.secondary).mag
+        reloadT = 0f
+    }
+
     fun distance(m: Mark): Float = hypot(AimSensor.wrap(m.yaw - aim.yaw), m.pitch - aim.pitch)
 
     /** Siapa yang dianggap sedang dibidik kalau kamera melihat orang. */
