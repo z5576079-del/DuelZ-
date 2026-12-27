@@ -132,7 +132,7 @@ class Hud(private val v: GameView) {
                 rect.set(bx - tall / 4f, by - tall, bx + tall / 4f, by)
                 c.drawBitmap(b, null, rect, pic)
                 c.restore()
-                if (d.downT <= 0f) ui.bar(c, tx - 34f, ty - 12f, 68f, 6f, d.hp / Rules.HP.toFloat(), Theme.green)
+                if (d.downT <= 0f) ui.bar(c, tx - 34f, maxOf(46f, ty - 12f), 68f, 6f, d.hp / Rules.HP.toFloat(), Theme.green)
             } else {
                 val right = top[0] > 0f
                 val ex = if (right) w - 90f else 90f
